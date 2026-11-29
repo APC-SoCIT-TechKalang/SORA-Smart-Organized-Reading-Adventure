@@ -6,7 +6,7 @@ import { CatalogGrid } from '../components/CatalogGrid';
 import { VolumeDrawer } from '../components/VolumeDrawer';
 import { ReaderPageHeading } from '../components/ReaderPageHeading';
 import { useGame } from '../contexts/GameContext';
-import { groupCatalog, matchesCatalogGroup } from '../lib/catalog-series';
+import { groupCatalog, matchesCatalogGroup, onShelfVolumes } from '../lib/catalog-series';
 import { usesReplacementSchema } from '../lib/replacement-library';
 import { formatOf, genreMatches, genreOptions, subjectMatches, subjectOptions } from '../lib/catalog-filters';
 import type { Volume } from '../types/library';
@@ -15,14 +15,13 @@ import './catalog-filters.css';
 type Sort = 'relevance' | 'title' | 'newest' | 'availability';
 const PAGE_SIZE = 24;
 type Props = { query: string; onQueryChange: (value: string) => void; initialLayout: 'grid' | 'list' };
-type SavedBrowse = { query?: string; format?: string; genre?: string; subject?: string; availability?: string; sort?: Sort; layout?: 'grid' | 'list'; page?: number; expandedId?: string | null };
+type SavedBrowse = { query?: string; format?: string; genre?: string; subject?: string; sort?: Sort; layout?: 'grid' | 'list'; page?: number; expandedId?: string | null };
 function savedBrowse(): SavedBrowse {
   try {
     const value = JSON.parse(sessionStorage.getItem('sora.kiosk.browse') ?? '{}') as SavedBrowse;
     const safeText = (input: unknown) => typeof input === 'string' ? input.slice(0, 200) : 'All';
     return {
       format: safeText(value.format), genre: safeText(value.genre), subject: safeText(value.subject),
-      availability: safeText(value.availability),
       sort: ['relevance', 'title', 'newest', 'availability'].includes(value.sort ?? '') ? value.sort : 'relevance',
       layout: value.layout === 'list' ? 'list' : 'grid',
       page: Number.isSafeInteger(value.page) && Number(value.page) > 0 ? Math.min(Number(value.page), 10000) : 1,
@@ -32,7 +31,8 @@ function savedBrowse(): SavedBrowse {
 }
 
 export function Catalog({ query, onQueryChange, initialLayout }: Props) {
-  const { volumes } = useGame();
+  const { volumes: libraryVolumes } = useGame();
+  const volumes = useMemo(() => onShelfVolumes(libraryVolumes), [libraryVolumes]);
   const groups = useMemo(() => groupCatalog(volumes), [volumes]);
   const formats = useMemo(() => [...new Set(volumes.map(formatOf))].sort((a,b) => { const order = ['Manga','Light Novel','Adult Manga']; return (order.indexOf(a) < 0 ? 99 : order.indexOf(a)) - (order.indexOf(b) < 0 ? 99 : order.indexOf(b)) || a.localeCompare(b); }), [volumes]);
   const genres = useMemo(() => genreOptions(volumes), [volumes]);
@@ -41,7 +41,6 @@ export function Catalog({ query, onQueryChange, initialLayout }: Props) {
   const [format, setFormat] = useState(() => savedBrowse().format ?? 'All');
   const [genre, setGenre] = useState(() => savedBrowse().genre ?? 'All');
   const [subject, setSubject] = useState(() => savedBrowse().subject ?? 'All');
-  const [availability, setAvailability] = useState(() => savedBrowse().availability ?? 'All');
   const [sort, setSort] = useState<Sort>(() => savedBrowse().sort ?? 'relevance');
   const [layout, setLayout] = useState<'grid'|'list'>(() => savedBrowse().layout ?? initialLayout);
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -53,9 +52,9 @@ export function Catalog({ query, onQueryChange, initialLayout }: Props) {
   useEffect(() => {
     if (!mounted.current) { mounted.current = true; return; }
     if (window.location.pathname.startsWith('/kiosk')) {
-      sessionStorage.setItem('sora.kiosk.browse', JSON.stringify({ query, format, genre, subject, availability, sort, layout, page, expandedId }));
+      sessionStorage.setItem('sora.kiosk.browse', JSON.stringify({ query, format, genre, subject, sort, layout, page, expandedId }));
     }
-  }, [query, format, genre, subject, availability, sort, layout, page, expandedId]);
+  }, [query, format, genre, subject, sort, layout, page, expandedId]);
   useEffect(() => setDraft(query), [query]);
   useEffect(() => { const timer = window.setTimeout(() => onQueryChange(draft), 250); return () => window.clearTimeout(timer); }, [draft, onQueryChange]);
   useEffect(() => { const open = (event: Event) => { const id = (event as CustomEvent<{volumeId?:string}>).detail?.volumeId; const found = volumes.find(volume => volume.id === id); if (found) setSelected(found); }; window.addEventListener('tankobonbon:open-volume', open); return () => window.removeEventListener('tankobonbon:open-volume', open); }, [volumes]);
@@ -74,16 +73,16 @@ export function Catalog({ query, onQueryChange, initialLayout }: Props) {
     const score = (title: string) => !needle ? 0 : title.toLocaleLowerCase() === needle ? 3 : title.toLocaleLowerCase().startsWith(needle) ? 2 : title.toLocaleLowerCase().includes(needle) ? 1 : 0;
     return groups.filter(group => matchesCatalogGroup(group, query) && group.volumes.some(volume =>
       (format === 'All' || formatOf(volume) === format) && (genre === 'All' || genreMatches(volume, genre)) &&
-      (subject === 'All' || subjectMatches(volume, subject)) && (availability === 'All' || (availability === 'Available' ? volume.copies > 0 : volume.copies === 0))))
+      (subject === 'All' || subjectMatches(volume, subject))))
       .sort((a,b) => { const title = a.title.localeCompare(b.title) || a.id.localeCompare(b.id); if (sort === 'title') return title; if (sort === 'availability') return Number(b.copies > 0) - Number(a.copies > 0) || b.copies - a.copies || title; if (sort === 'newest') return Math.max(...b.volumes.map(v => Date.parse(v.addedAt ?? '') || 0)) - Math.max(...a.volumes.map(v => Date.parse(v.addedAt ?? '') || 0)) || title; return score(b.title) - score(a.title) || title; });
-  }, [groups, query, format, genre, subject, availability, sort]);
+  }, [groups, query, format, genre, subject, sort]);
   const pages = Math.max(1, Math.ceil(results.length / PAGE_SIZE));
   const visible = results.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const initialFilters = useRef(true);
-  useEffect(() => { if (initialFilters.current) { initialFilters.current = false; return; } setPage(1); setExpandedId(null); }, [query, format, genre, subject, availability, sort]);
+  useEffect(() => { if (initialFilters.current) { initialFilters.current = false; return; } setPage(1); setExpandedId(null); }, [query, format, genre, subject, sort]);
   useEffect(() => { if (page > pages) setPage(pages); }, [page, pages]);
-  const clear = () => { setDraft(''); onQueryChange(''); setFormat('All'); setGenre('All'); setSubject('All'); setAvailability('All'); };
-  const chips = [[format,setFormat,'Format'],[genre,setGenre,'Genre'],[subject,setSubject,'Subject'],[availability,setAvailability,'Availability']] as const;
+  const clear = () => { setDraft(''); onQueryChange(''); setFormat('All'); setGenre('All'); setSubject('All'); };
+  const chips = [[format,setFormat,'Format'],[genre,setGenre,'Genre'],[subject,setSubject,'Subject']] as const;
   const suggestions = draft.trim() ? groups.filter(group => matchesCatalogGroup(group,draft)).slice(0,5) : [];
 
   return <div className="reader-catalog space-y-5">
@@ -126,7 +125,6 @@ export function Catalog({ query, onQueryChange, initialLayout }: Props) {
               <Filter number="01" label="Format" hint="Choose the kind of book" value={format} options={formats} onChange={setFormat}/>
               <Filter number="02" label="Genre" hint="Find the mood you want" value={genre} options={genres} onChange={setGenre}/>
               <Filter number="03" label="Subject" hint="Follow your interests" value={subject} options={subjects} onChange={setSubject}/>
-              <Filter number="04" label="Availability" hint="See what is on the shelves" value={availability} options={volumes.some(v => v.copies >= 0) ? ['Available','Unavailable'] : []} onChange={setAvailability}/>
             </div>
           </div>
           <footer className="catalog-filter-footer">
@@ -137,7 +135,7 @@ export function Catalog({ query, onQueryChange, initialLayout }: Props) {
       </div>, document.body)}
     {visible.length ? <CatalogGrid items={visible} layout={layout} expandedId={expandedId} onToggle={id => setExpandedId(current => current === id ? null : id)} onSelect={setSelected}/> : <div className="tb-state tb-cut-sm text-center"><BookOpenIcon className="mx-auto h-9 w-9 text-gold"/><h2 className="mt-3 font-display text-xl font-900">No books match these choices</h2><p className="mt-2 text-sm text-umber/60">Try removing a format, genre, subject, or search term.</p><button type="button" onClick={clear} className="tb-button-primary tb-cut-sm mt-4 min-h-11 px-5">Show all books</button></div>}
     {pages > 1 && <nav aria-label="Collection pages" className="flex items-center justify-center gap-3 pb-5 text-sm font-700"><button type="button" disabled={page === 1} onClick={() => setPage(page - 1)} className="tb-button-secondary tb-cut-sm min-h-11 px-4 disabled:opacity-40">Previous</button><span>Page {page} of {pages}</span><button type="button" disabled={page === pages} onClick={() => setPage(page + 1)} className="tb-button-secondary tb-cut-sm min-h-11 px-4 disabled:opacity-40">Next</button></nav>}
-    <VolumeDrawer volume={selected ? volumes.find(v => v.id === selected.id) ?? selected : null} onClose={() => setSelected(null)}/>
+    <VolumeDrawer volume={selected ? volumes.find(v => v.id === selected.id) ?? null : null} onClose={() => setSelected(null)}/>
   </div>;
 }
 

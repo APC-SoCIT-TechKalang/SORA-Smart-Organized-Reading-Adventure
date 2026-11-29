@@ -2,7 +2,7 @@ import { CompassIcon, LibraryBigIcon, ScrollTextIcon, SwordsIcon, MapPinnedIcon,
 import { navItems } from '../data/commissions';
 import { useGame } from '../contexts/GameContext';
 import type { SectionId } from '../types/library';
-import { groupCatalog } from '../lib/catalog-series';
+import { groupCatalog, onShelfVolumes } from '../lib/catalog-series';
 import { AnimatedIcon, type AnimatedIconName } from './AnimatedIcon';
 
 const ICONS: Record<SectionId, typeof CompassIcon> = {
@@ -16,7 +16,7 @@ const MOTION_ICONS: Partial<Record<SectionId, AnimatedIconName>> = { archive: 'e
 
 export function SideRail({ open, onToggle, guest = false, onNavigate }: { open: boolean; onToggle: () => void; guest?: boolean; onNavigate?: (id: SectionId) => void }) {
   const { section, setSection, borrowed, claimed, commissions, volumes, loading } = useGame();
-  const titleCount = groupCatalog(volumes).length;
+  const titleCount = groupCatalog(onShelfVolumes(volumes)).length;
   const catalogCount = loading ? 'Loading catalog…' : `${titleCount} ${titleCount === 1 ? 'title' : 'titles'}`;
   const openQuestCount = commissions.filter((quest) => !claimed.includes(quest.id)).length;
   const counts: Record<SectionId, string> = {
