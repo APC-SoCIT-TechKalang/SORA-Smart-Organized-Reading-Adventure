@@ -5,6 +5,7 @@ import type { Volume } from '../types/library';
 import { catalogVolumeNumber, type CatalogSeries } from '../lib/catalog-series';
 import { formatOf, genreOptions, subjectOptions } from '../lib/catalog-filters';
 import { useGame } from '../contexts/GameContext';
+import { usesReplacementSchema } from '../lib/replacement-library';
 import './catalog-volume-panel.css';
 
 interface CatalogGridProps {
@@ -34,6 +35,7 @@ export function CatalogGrid({ items, layout, expandedId, onToggle, onSelect }: C
   }, [layout, items.length]);
 
   const startReading = (id: string) => {
+    if (usesReplacementSchema) { window.dispatchEvent(new CustomEvent('tankobonbon:borrow-book', { detail: { volumeId: id } })); return; }
     if (!session) { window.dispatchEvent(new CustomEvent('tankobonbon:open-auth', { detail: { volumeId: id } })); return; }
     void borrow(id);
   };

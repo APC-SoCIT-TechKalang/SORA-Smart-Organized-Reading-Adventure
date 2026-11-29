@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BookOpenIcon, ChevronDownIcon, LayoutGridIcon, ListIcon, SearchIcon, SlidersHorizontalIcon, XIcon } from 'lucide-react';
+import { BarcodeIcon, BookOpenIcon, ChevronDownIcon, LayoutGridIcon, ListIcon, SearchIcon, SlidersHorizontalIcon, XIcon } from 'lucide-react';
 import { AnimatedIcon } from '../components/AnimatedIcon';
 import { CatalogGrid } from '../components/CatalogGrid';
 import { VolumeDrawer } from '../components/VolumeDrawer';
 import { ReaderPageHeading } from '../components/ReaderPageHeading';
 import { useGame } from '../contexts/GameContext';
 import { groupCatalog, matchesCatalogGroup } from '../lib/catalog-series';
+import { usesReplacementSchema } from '../lib/replacement-library';
 import { formatOf, genreMatches, genreOptions, subjectMatches, subjectOptions } from '../lib/catalog-filters';
 import type { Volume } from '../types/library';
 import './catalog-filters.css';
@@ -86,7 +87,7 @@ export function Catalog({ query, onQueryChange, initialLayout }: Props) {
   const suggestions = draft.trim() ? groups.filter(group => matchesCatalogGroup(group,draft)).slice(0,5) : [];
 
   return <div className="reader-catalog space-y-5">
-    <ReaderPageHeading kind="catalog" title="Browse books" detail={`${groups.length.toLocaleString()} titles and series · ${volumes.length.toLocaleString()} volumes in the library`} />
+    <ReaderPageHeading kind="catalog" title="Browse books" detail={`${groups.length.toLocaleString()} titles and series · ${volumes.length.toLocaleString()} volumes in the library`}>{usesReplacementSchema && <div className="catalog-borrow-action"><button type="button" onClick={() => window.dispatchEvent(new CustomEvent('tankobonbon:borrow-book'))} className="tb-button-primary tb-cut-sm"><BarcodeIcon aria-hidden="true" /> Borrow Book</button><span>Scan your physical book to begin.</span></div>}</ReaderPageHeading>
     <section className="catalog-discovery tb-surface rounded-2xl border border-gold/30" aria-label="Find books">
       <div className="catalog-discovery-top">
         <div className="catalog-discovery-intro"><p className="catalog-discovery-eyebrow">Find your next read</p><label htmlFor="catalog-search" className="catalog-discovery-title">What would you like to read?</label><p>Search the shelves or follow an interest.</p></div>
