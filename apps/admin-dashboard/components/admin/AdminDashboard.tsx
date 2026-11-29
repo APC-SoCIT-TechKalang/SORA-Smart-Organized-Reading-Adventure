@@ -53,6 +53,7 @@ import { QuestManagement } from "./QuestManagement";
 import { TopUpTerminal } from "./TopUpTerminal";
 import { ReaderCardManagement } from "./ReaderCardManagement";
 import { RewardManagement } from "./RewardManagement";
+import { CounterRewardRedemption } from "./CounterRewardRedemption";
 import { normalizePhysicalCardUid } from "../../lib/card-scanner";
 import { AnimatedIcon, type AdminAnimatedIconName } from "./AnimatedIcon";
 
@@ -114,6 +115,7 @@ export function AdminDashboard() {
   const [drawer, setDrawer] = useState(false);
   const [bulkDrawer, setBulkDrawer] = useState(false);
   const [catalogueRevision, setCatalogueRevision] = useState(0);
+  const [counterOpen, setCounterOpen] = useState(false);
   const generation = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -197,7 +199,7 @@ export function AdminDashboard() {
     ) : page === "Challenges" ? (
       <QuestManagement data={data} name={name} run={run} />
     ) : page === "Rewards" ? (
-      <RewardManagement data={data} name={name} run={run} refresh={refresh} />
+      <RewardManagement data={data} name={name} run={run} />
     ) : page === "Readers" ? (
       <Readers data={data} active={active} name={name} run={run} />
     ) : (
@@ -283,14 +285,15 @@ export function AdminDashboard() {
             )}
           </header>
           <div className="admin-content mx-auto max-w-[1440px] p-4 sm:p-6 sm:pt-4 lg:p-8 lg:pt-5">
-            <header className="admin-page-heading">
+            <header className={page === "Rewards" ? "admin-page-heading flex-wrap" : "admin-page-heading"}>
               <span className="admin-page-heading-icon" aria-hidden="true"><WorkspaceIcon size={19} strokeWidth={1.8} /></span>
               <div className="admin-page-heading-copy">
                 <h1 className="font-serif font-semibold tracking-tight">
                   {page === "Overview" ? "Reading Room Today" : (currentWorkspace?.label ?? page)}
                 </h1>
-                <p className="admin-page-heading-description">{page === "Overview" ? "A clear view of today’s library activity." : page === "Analytics" ? "Explore reading trends and verified activity." : page === "Catalogue" ? "Manage titles, copies, and shelf locations." : page === "Challenges" ? "Review quests and reader progress." : page === "Rewards" ? "Manage snack products, stock, and reader redemptions." : page === "Readers" ? "Manage members and library cards." : "Verify cards and add reading time."}</p>
+                <p className="admin-page-heading-description">{page === "Overview" ? "A clear view of today’s library activity." : page === "Analytics" ? "Explore reading trends and verified activity." : page === "Catalogue" ? "Manage titles, copies, and shelf locations." : page === "Challenges" ? "Review quests and reader progress." : page === "Rewards" ? "Manage products, inventory, and redemptions." : page === "Readers" ? "Manage members and library cards." : "Verify cards and add reading time."}</p>
               </div>
+              {page === "Rewards" && <button type="button" onClick={() => setCounterOpen(true)} className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl border border-[#f0bb45] bg-[#f9d219] px-4 text-sm font-bold text-[#3f2516] shadow-[0_8px_24px_rgba(196,128,12,.25)] transition hover:brightness-105 focus-visible:outline-2 focus-visible:outline-[#c4800c] active:scale-[.98] sm:ml-auto sm:w-auto"><Gift size={17}/>Redeem for a Reader</button>}
             </header>
             {error && (
               <div
@@ -315,6 +318,7 @@ export function AdminDashboard() {
               </div>
             )}
             {content}
+            {counterOpen && <CounterRewardRedemption data={data} onComplete={refresh} onClose={() => setCounterOpen(false)} />}
           </div>
         </section>
         {drawer && (
