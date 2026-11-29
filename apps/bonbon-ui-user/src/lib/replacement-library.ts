@@ -1,6 +1,7 @@
 import type { Session } from '@supabase/supabase-js';
 import type { Commission, Volume } from '../types/library';
 import { database } from './supabase';
+import { normalizeGenreLabels } from '../../../../shared/catalog-genres';
 
 export const usesReplacementSchema = import.meta.env.VITE_SORA_SCHEMA === 'sora_v2';
 
@@ -90,7 +91,7 @@ function toVolume(book: ReplacementBook, signedIn: boolean, publicAvailable?: nu
     addedAt: book.created_at,
     title: book.title,
     author: book.authors ? `${book.authors.author_firstname} ${book.authors.author_lastname}`.trim() : 'Unknown author',
-    genre: book.book_genre || 'General',
+    genre: normalizeGenreLabels(book.book_genre || '').join(', ') || 'General',
     volume: book.volume_number ?? 0,
     chapters: 0,
     rating: 0,

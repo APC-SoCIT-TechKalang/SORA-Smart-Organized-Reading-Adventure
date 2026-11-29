@@ -1,4 +1,6 @@
 import { standardCatalogTitle } from "../../../../lib/catalog-title.ts";
+import { normalizeGenreLabels } from "../../../../../../shared/catalog-genres.ts";
+export { isMetadataIdentifier, normalizeGenreLabels } from "../../../../../../shared/catalog-genres.ts";
 export type BookMetadata = {
   isbn10: string;
   isbn13: string;
@@ -291,7 +293,7 @@ export function googleAdapter(info: RecordValue, requestedIsbn: string): BookMet
   result.authors = strings(info.authors);
   result.publisher = String(info.publisher ?? "");
   result.publicationDate = String(info.publishedDate ?? "");
-  result.genres = cleanLabels(strings(info.categories));
+  result.genres = normalizeGenreLabels(strings(info.categories));
   result.description = cleanHtml(info.description);
   result.coverUrls = cleanUrls([images.extraLarge, images.large, images.medium, images.thumbnail, images.smallThumbnail].filter(Boolean));
   result.bookType = inferBookType(result);
@@ -313,7 +315,7 @@ export function openLibraryAdapter(info: RecordValue, requestedIsbn: string, des
   result.authors = strings(info.author_name);
   result.publisher = [...strings(info.publisher), ...strings(info.publishers)][0] ?? "";
   result.publicationDate = typeof info.publish_date === "string" ? info.publish_date : strings(info.publish_date)[0] ?? String(info.first_publish_year ?? "");
-  result.genres = cleanLabels([...strings(info.subject), ...strings(info.subjects)]);
+  result.genres = normalizeGenreLabels([...strings(info.subject), ...strings(info.subjects)]);
   result.description = cleanHtml(description);
   result.coverUrls = cleanUrls([
     coverId ? `https://covers.openlibrary.org/b/id/${coverId}-L.jpg?default=false` : "",
@@ -334,7 +336,7 @@ export function aniListAdapter(info: RecordValue, base: BookMetadata): BookMetad
   result.originalTitle = String(title.native ?? "");
   result.romanizedTitle = String(title.romaji ?? "");
   result.series = String(title.english ?? "");
-  result.genres = cleanLabels(strings(info.genres));
+  result.genres = normalizeGenreLabels(strings(info.genres));
   result.themes = cleanLabels(tags.filter(tag => Number(tag.rank ?? 0) >= 60 && !tag.isMediaSpoiler && tag !== demographicTag)
     .map(tag => String(tag.name ?? "")), 8);
   result.demographic = normalizeDemographic(String(demographicTag?.name ?? ""));
@@ -359,13 +361,16 @@ export function jikanAdapter(info: RecordValue, base: BookMetadata): BookMetadat
   result.originalTitle = String(info.title_japanese ?? "");
   result.romanizedTitle = String(info.title ?? "");
   result.series = String(info.title_english ?? "");
-  result.authors = authors.map(author => String(author.name ?? "").trim().replace(/^([^,]+),\s*([^,]+)$/, "$2 $1")).filter(Boolean);
+  const primaryCreators = authors.filter(author => /\b(?:story|author|original|creator|mangaka)\b/i.test(String(author.type ?? "")));
+  const eligibleCreators = primaryCreators.length ? primaryCreators : authors.filter(author =>
+    !/\b(?:art|illustrat|translat|editor|letterer|typesetter)\b/i.test(String(author.type ?? "")));
+  result.authors = eligibleCreators.map(author => String(author.name ?? "").trim().replace(/^([^,]+),\s*([^,]+)$/, "$2 $1")).filter(Boolean);
   result.contributors = authors.map(author => {
     const name = String(author.name ?? "").trim().replace(/^([^,]+),\s*([^,]+)$/, "$2 $1");
     const role = String(author.type ?? "Creator");
     return name ? `${name} (${role})` : "";
   }).filter(Boolean);
-  result.genres = cleanLabels((Array.isArray(info.genres) ? info.genres as RecordValue[] : []).map(item => String(item.name ?? "")));
+  result.genres = normalizeGenreLabels((Array.isArray(info.genres) ? info.genres as RecordValue[] : []).map(item => String(item.name ?? "")));
   result.themes = cleanLabels((Array.isArray(info.themes) ? info.themes as RecordValue[] : []).map(item => String(item.name ?? "")));
   result.demographic = normalizeDemographic((Array.isArray(info.demographics) ? info.demographics as RecordValue[] : []).map(item => String(item.name ?? ""))[0] ?? "");
   result.description = cleanHtml(info.synopsis);
@@ -388,9 +393,9 @@ export function mergeMetadata(primary: BookMetadata, ...fallbacks: BookMetadata[
   const scalarKeys: Array<keyof BookMetadata> = ["isbn10", "isbn13", "title", "originalTitle", "romanizedTitle", "series", "volume", "collectedVolumeRange", "publisher", "publicationDate", "imprint", "demographic", "ageRating", "bookType", "format", "description"];
   for (const fallback of fallbacks) {
     for (const key of scalarKeys) if (!result[key] && fallback[key]) (result[key] as string) = fallback[key] as string;
-    result.authors = cleanLabels([...result.authors, ...fallback.authors]);
+    if (!result.authors.length) result.authors = cleanLabels(fallback.authors);
     result.contributors = cleanLabels([...result.contributors, ...fallback.contributors]);
-    result.genres = cleanLabels([...result.genres, ...fallback.genres]);
+    result.genres = normalizeGenreLabels([...result.genres, ...fallback.genres]);
     result.themes = cleanLabels([...result.themes, ...fallback.themes]);
     result.coverUrls = cleanUrls([...result.coverUrls, ...fallback.coverUrls]);
   }
@@ -424,7 +429,7 @@ export function mergeMangaEnrichment(primary: BookMetadata, ...matches: BookMeta
     result.demographic ||= match.demographic;
     result.bookType ||= match.bookType;
     result.description ||= professionalSynopsis(match.description);
-    result.genres = cleanLabels([...result.genres, ...match.genres]);
+    result.genres = normalizeGenreLabels([...result.genres, ...match.genres]);
     result.themes = cleanLabels([...result.themes, ...match.themes]);
     result.contributors = cleanLabels([...result.contributors, ...match.contributors]);
   }
@@ -465,8 +470,8 @@ export function toFormMetadata(metadata: BookMetadata): FormMetadata {
     title: standardCatalogTitle(metadata.title, metadata.series, metadata.volume, metadata.bookType),
     original_title: metadata.originalTitle,
     romanized_title: metadata.romanizedTitle,
-    author: metadata.authors.join(", "),
-    contributors: metadata.contributors.join(", "),
+    author: metadata.authors[0] ?? "",
+    contributors: cleanLabels([...metadata.contributors, ...metadata.authors.slice(1)]).join(", "),
     series_name: metadata.series,
     volume_number: metadata.volume,
     isbn: metadata.isbn13,
@@ -480,7 +485,7 @@ export function toFormMetadata(metadata: BookMetadata): FormMetadata {
     themes: metadata.themes.join(", "),
     description: metadata.description,
     cover_image_url: metadata.coverUrls[0] ?? "",
-    genres: metadata.genres.join(", "),
+    genres: normalizeGenreLabels(metadata.genres, 10, [metadata.title, metadata.series]).join(", "),
   };
 }
 
@@ -501,7 +506,7 @@ export function fromFormMetadata(metadata: Partial<FormMetadata>): BookMetadata 
   result.demographic = metadata.demographic ?? "";
   result.ageRating = metadata.age_rating ?? "";
   result.themes = (metadata.themes ?? "").split(",").map((value) => value.trim()).filter(Boolean);
-  result.genres = (metadata.genres ?? "").split(",").map((value) => value.trim()).filter(Boolean);
+  result.genres = normalizeGenreLabels(metadata.genres ?? "");
   result.description = metadata.description ?? "";
   result.coverUrls = metadata.cover_image_url ? [metadata.cover_image_url] : [];
   return result;

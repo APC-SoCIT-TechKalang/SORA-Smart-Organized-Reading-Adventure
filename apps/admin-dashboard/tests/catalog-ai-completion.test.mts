@@ -53,4 +53,7 @@ test('an exact ISBN subtitle and a Luna creator suggestion reach the registratio
   assert.equal(form.genres, 'Sports, Comedy, Drama');
   assert.ok(changed.includes('author'));
   assert.ok(changed.includes('genres'));
+  const populated = { ...form, genres: 'Action, franchise:invalid' };
+  module.exports.applyAiSuggestions(populated, { ...suggestion, genres: 'fantasy, drama, FANTASY', confidence: 'high' }, choices);
+  assert.equal(populated.genres, 'Fantasy, Drama');
 });

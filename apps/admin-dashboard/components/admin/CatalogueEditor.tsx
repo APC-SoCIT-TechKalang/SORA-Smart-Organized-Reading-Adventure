@@ -12,6 +12,7 @@ import { BulkEditVolumes } from "./BulkEditVolumes";
 import { InventoryAlerts } from "./InventoryAlerts";
 import { ReturnCartStation } from "./ReturnCartStation";
 import { ConfirmRemoval } from "./ConfirmRemoval";
+import { normalizeGenreLabels } from "../../../../shared/catalog-genres";
 import { projectCopy, type Book, type Copy } from "./dashboard-data";
 import {
   catalogueViews, emptyFilters, inventoryStatuses, readCataloguePage, readCatalogueSummary,
@@ -175,6 +176,7 @@ export function CatalogueEditor({ revision, run, setDrawer, setBulkDrawer, shelv
 
   const stats = summary.data;
   const filterCount = Object.values(filters).filter(Boolean).length;
+  const genreOptions = [...new Map((stats?.genres ?? []).flatMap(value => normalizeGenreLabels(value).map(label => [label, value] as const))).entries()].map(([label, value]) => [value, label] as [string, string]);
   return <div className="space-y-4">
     <InventoryAlerts />
     {notice && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
@@ -210,7 +212,7 @@ export function CatalogueEditor({ revision, run, setDrawer, setBulkDrawer, shelv
           <Search size={16} aria-hidden="true" /><span className="sr-only">Search books and copies</span>
           <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Title, series, author, ISBN, or barcode" />
         </label>
-        {view !== "archived" && <><FilterSelect label="Genre" value={filters.genre} items={(stats?.genres ?? []).map(value => [value, value])} onChange={value => updateFilter("genre", value)} />
+        {view !== "archived" && <><FilterSelect label="Genre" value={filters.genre} items={genreOptions} onChange={value => updateFilter("genre", value)} />
         <FilterSelect label="Status" value={filters.status} items={inventoryStatuses.map(value => [value, statusLabel(value)])} onChange={value => updateFilter("status", value)} />
         <FilterSelect label="Condition" value={filters.condition} items={[["noted", "Has condition notes"], ["blank", "No condition notes"]]} onChange={value => updateFilter("condition", value)} />
         <FilterSelect label="Location" value={filters.shelf} items={[["unassigned", "Unassigned"], ...(stats?.shelves ?? []).map(value => [value, value] as const)]} onChange={value => updateFilter("shelf", value)} />

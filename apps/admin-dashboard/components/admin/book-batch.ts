@@ -1,4 +1,5 @@
 import { normalizeAgeRating } from "../../lib/age-rating.ts";
+import { genreNeedsReview, normalizeGenreLabels } from "../../../../shared/catalog-genres.ts";
 
 export type BulkBookRow = {
   queueId?: string;
@@ -94,7 +95,8 @@ export function parseBookBatch(text: string): BulkBookRow[] {
       publisher: column(record, "publisher"),
       publication_date: column(record, "publicationdate"),
       imprint: column(record, "imprint"),
-      genre: column(record, "genre"), tags: column(record, "tags", "themes"),
+      genre: normalizeGenreLabels(column(record, "genre")).join(", "), tags: column(record, "tags", "themes"),
+      reviewReasons: genreNeedsReview(column(record, "genre")) ? ["genre"] : [],
       demographic: column(record, "demographic"),
       description: column(record, "description", "synopsis"),
       format: column(record, "format") || "Physical",
@@ -118,7 +120,7 @@ export function bulkRowError(row: BulkBookRow) {
   if (!/^Shelf A[1-5]$/.test(row.shelf_location)) return "Select a shelf.";
   if (!row.existingBookId && !row.title.trim()) return "Title is required.";
   if (!row.existingBookId && row.author.trim().split(/\s+/).length < 2) return "Author first and last name are required.";
-  if (!row.existingBookId && !row.genre.trim()) return "Genre is required.";
+  if (!row.existingBookId && !cleanBookGenres(row.genre).length) return "Choose a meaningful genre; source identifiers and material types are not genres.";
   if (!row.existingBookId && !["0", "13", "16"].includes(row.age_rating)) return "Choose Everyone, Teen, or Older Teen.";
   if (!row.existingBookId && !["Manga", "Light Novel", "Adult Manga"].includes(row.book_type)) return "Choose a book type.";
   if (row.reviewReasons?.length && !row.reviewed) return `Review ${row.reviewReasons.join(", ")} and confirm the metadata.`;
@@ -134,9 +136,7 @@ export function normalizeBookIsbn(input: string) {
 }
 
 export function cleanBookGenres(input: string) {
-  return [...new Set(input.split(",")
-    .map(value => value.trim())
-    .filter(value => value && !/^(collectionid|subjectid|source):/i.test(value)))];
+  return normalizeGenreLabels(input);
 }
 
 export function catalogGenreSummary(input: string, limit = 100) {

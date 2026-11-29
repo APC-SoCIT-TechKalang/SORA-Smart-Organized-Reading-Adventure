@@ -1,4 +1,5 @@
 import { database, readReplacementRows } from "../../lib/supabase";
+import { normalizeGenreLabels } from '../../../../shared/catalog-genres';
 
 export type Book = { book_id: number; title: string; series_name?: string | null; author: string | null; author_firstname: string; author_lastname: string; original_title: string | null; romanized_title: string | null; isbn: string | null; volume_number: number | null; publisher: string | null; publication_date: string | null; imprint: string | null; book_type: string; description: string | null; age_rating: number; demographic: string | null; themes: string | null; cover_image_url: string | null; acquisition_status: string; book_genres: { genre: string }[]; book_copies: { copy_id: number; status: string; identifier_value: string }[] };
 export type Copy = { copy_id: number; book_id: number; copy_number: number; identifier_value: string; status: string; condition_notes: string | null; shelf_location: string | null; shelf_id: number | null; returned_to_cart_at: string | null };
@@ -55,7 +56,7 @@ export function projectBook(book: ReplacementBook): Book {
     publisher:book.publisher, publication_date:book.publication_date, imprint:book.imprint, book_type:book.book_type,
     description:book.book_description, age_rating:book.age_rating, demographic:book.demographic, themes:book.themes,
     cover_image_url: book.coverimage_url, acquisition_status: "IN_LIBRARY",
-    book_genres: book.book_genre ? [{ genre: book.book_genre }] : [],
+    book_genres: normalizeGenreLabels(book.book_genre ?? '').map(genre => ({ genre })),
     book_copies: (book.book_copies ?? []).map(copy => ({ copy_id:copy.copy_id, status:status(copy.copy_status), identifier_value:copy.barcode })),
   };
 }

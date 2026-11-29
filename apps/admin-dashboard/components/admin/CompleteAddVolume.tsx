@@ -19,6 +19,7 @@ import type { Shelf } from "./dashboard-data";
 import { printBookLabels, type BookLabel } from "./BookBarcodeLabels";
 import { updateCatalogIdentity } from "../../lib/catalog-title";
 import { normalizeAgeRating } from "../../lib/age-rating";
+import { normalizeGenreLabels } from "../../../../shared/catalog-genres";
 import { AgeRatingSelect } from "./AgeRatingSelect";
 import { LookupActivity } from "./LookupActivity";
 
@@ -319,7 +320,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
   const authorHasFirstAndLast = form.author.trim().split(/\s+/).length >= 2;
   const numericAge = /^\d+$/.test(form.age_rating) ? Number(form.age_rating) : NaN;
   const formValid = Boolean(
-    form.title.trim() && authorHasFirstAndLast && form.genres.trim() && validIsbn(form.isbn) &&
+    form.title.trim() && authorHasFirstAndLast && normalizeGenreLabels(form.genres).length > 0 && validIsbn(form.isbn) &&
     (!usesReplacementSchema || ["Manga", "Light Novel", "Adult Manga"].includes(form.book_type)) &&
     (usesReplacementSchema || form.barcode.trim()) && form.shelf && [0, 13, 16].includes(numericAge) &&
     (!form.cover_image_url || !coverFailed || Boolean(coverFile)),
@@ -494,14 +495,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
             .storage.from("book-covers")
             .getPublicUrl(uploaded.data.path).data.publicUrl;
         }
-        const genres = [
-          ...new Set(
-            form.genres
-              .split(",")
-              .map((value) => value.trim())
-              .filter(Boolean),
-          ),
-        ];
+        const genres = normalizeGenreLabels(form.genres);
         if (usesReplacementSchema) {
           const creatorNames = form.author.split(",").map((name) => name.trim()).filter(Boolean);
           const authorParts = (creatorNames[0] ?? "").split(/\s+/).filter(Boolean);
@@ -949,7 +943,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
                     value={form[item.key]}
                     onChange={(event) => update(item.key, event.target.value)}
                     placeholder={item.placeholder}
-                    className={`${input} ${showErrors && item.key === "genres" && !form.genres.trim() ? "border-red-600" : ""}`}
+                    className={`${input} ${showErrors && item.key === "genres" && !normalizeGenreLabels(form.genres).length ? "border-red-600" : ""}`}
                   />}
                   {item.key === "genres" && (
                     <span className="mt-1.5 block text-[10px] normal-case tracking-normal text-[#9d8877]">

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { catalogFailure, completeIsbn13, emptyBookMetadata, googleAdapter, isbn13, jikanAdapter, mergeMangaEnrichment, normalizeIsbn, numericAgeRating, openLibraryAdapter, parseEditionTitle, professionalSynopsis, resolveEditionIdentity, suggestedAgeRating, titleMatches, validIsbn, validateCoverUrl } from '../app/api/catalog/lookup/metadata.ts';
+import { catalogFailure, completeIsbn13, emptyBookMetadata, googleAdapter, isbn13, jikanAdapter, mergeMangaEnrichment, normalizeIsbn, numericAgeRating, openLibraryAdapter, parseEditionTitle, professionalSynopsis, resolveEditionIdentity, suggestedAgeRating, titleMatches, toFormMetadata, validIsbn, validateCoverUrl } from '../app/api/catalog/lookup/metadata.ts';
 
 test('validates ISBN-13, ISBN-10, checksum failures, and scanner formatting', () => {
   assert.equal(normalizeIsbn('978-1-64651-654-4\r\n'), '9781646516544');
@@ -24,6 +24,18 @@ test('adapts the supplied Blue Lock ISBN into trusted catalog fields', () => {
   assert.equal(metadata.publisher, 'Kodansha Comics');
   assert.equal(metadata.publicationDate, '2022');
   assert.match(metadata.coverUrls[0], /12552345-L\.jpg/);
+  const form = toFormMetadata(metadata);
+  assert.equal(form.author, 'Muneyuki Kaneshiro');
+  assert.equal(form.contributors, 'Yusuke Nomura');
+});
+
+test('keeps an illustrator in credits when a manga source identifies the story creator', () => {
+  const matched = jikanAdapter({ authors: [
+    { name: 'Sample, Artist', type: 'Art' },
+    { name: 'Sample, Writer', type: 'Story' },
+  ] }, emptyBookMetadata('9781646516544'));
+  assert.deepEqual(matched.authors, ['Writer Sample']);
+  assert.match(matched.contributors.join(', '), /Artist Sample \(Art\)/);
 });
 
 test('extracts explicit manga volumes from title, subtitle and structured edition fields', () => {
