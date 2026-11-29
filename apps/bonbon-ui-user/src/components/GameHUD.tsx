@@ -6,6 +6,7 @@ import { ManageAccountDialog } from './ManageAccountDialog';
 import { ReadingStatsDialog } from './ReadingStatsDialog';
 import { MyProfileDialog } from './MyProfileDialog';
 import { SessionHistoryDialog } from './SessionHistoryDialog';
+import { AnimatedIcon } from './AnimatedIcon';
 
 export function GameHUD() {
   const [mode, setMode] = useState<'login' | null>(null);
@@ -54,7 +55,7 @@ export function GameHUD() {
 
           <div className="flex min-w-0 items-center gap-2 justify-self-end">
             {session && readerAccess === 'active' && <button type="button" aria-label="Session history" title="Session history" aria-haspopup="dialog" onClick={() => { setAccountOpen(false); setHistoryOpen(true); }} className="reader-account-button tb-button-secondary h-11 w-11 shrink-0 !p-0">
-              <HistoryIcon aria-hidden="true" className="h-[18px] w-[18px] text-gold" />
+              <AnimatedIcon name="clock" size={18} color="currentColor" fallback={HistoryIcon} className="text-gold" />
             </button>}
             {session ? (
               <div className="relative">

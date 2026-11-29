@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CheckCircle2, LoaderCircle, Nfc, Printer, X } from "lucide-react";
+import { AnimatedIcon } from "./AnimatedIcon";
 import { isDigitalCardPayload, normalizePhysicalCardUid, subscribeToCardScanner } from "../../lib/card-scanner";
 import { database, errorMessage } from "../../lib/supabase";
 import { printReaderCard } from "../../lib/print-reader-card";
@@ -163,7 +164,7 @@ function ReaderCardActionDialog({ action, data, run, close }: Props & { action: 
         {readerId && <button type="button" onClick={() => void openPrint(readerId)} className={primaryButton}><Printer size={16} aria-hidden="true" />Print again</button>}
       </> : <>
         {(readerOptions.length > 0 || linkedUid || saving) && <div ref={scannerTarget} tabIndex={-1} role="status" aria-live="polite" className={`rounded-xl border p-5 text-center outline-none ${linkedUid ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-[#dfc9ad] bg-[#faf6ef]"}`}>
-          {linkedUid ? <CheckCircle2 className="mx-auto" size={30} aria-hidden="true" /> : saving ? <LoaderCircle className="mx-auto animate-spin" size={30} aria-hidden="true" /> : <Nfc className="mx-auto text-[#a83d12]" size={30} aria-hidden="true" />}
+          {linkedUid ? <AnimatedIcon name="checkCircle" size={30} autoplay fallback={CheckCircle2} /> : saving ? <LoaderCircle className="mx-auto animate-spin" size={30} aria-hidden="true" /> : <Nfc className="mx-auto text-[#a83d12]" size={30} aria-hidden="true" />}
           <p className="mt-3 text-sm font-bold">{linkedUid ? `Card linked to ${fullName}` : saving ? "Saving RFID UID…" : reader ? `Waiting for ${fullName}'s card` : "Select a reader to start"}</p>
           {linkedUid ? <p className="mt-2 break-all font-mono text-sm">UID: {linkedUid}</p> : reader && <p className="mt-2 text-xs leading-5 text-[#795a42]">Keep this window focused and tap one card. The scanner must send the UID followed by Enter.</p>}
         </div>}

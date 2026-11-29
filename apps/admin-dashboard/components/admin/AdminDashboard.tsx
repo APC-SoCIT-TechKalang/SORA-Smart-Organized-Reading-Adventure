@@ -54,6 +54,7 @@ import { TopUpTerminal } from "./TopUpTerminal";
 import { ReaderCardManagement } from "./ReaderCardManagement";
 import { RewardManagement } from "./RewardManagement";
 import { normalizePhysicalCardUid } from "../../lib/card-scanner";
+import { AnimatedIcon, type AdminAnimatedIconName } from "./AnimatedIcon";
 
 type Page =
   "Overview" | "Analytics" | "Catalogue" | "Challenges" | "Rewards" | "Readers" | "Top-up terminal";
@@ -67,6 +68,7 @@ const nav: { icon: typeof LayoutDashboard; page: Page; label: string }[] = [
   { icon: Users, page: "Readers", label: "Readers" },
   { icon: Wallet, page: "Top-up terminal", label: "Top-up terminal" },
 ];
+const navMotion: Partial<Record<Page, AdminAnimatedIconName>> = { Analytics: "barChart", Catalogue: "bookOpen", Rewards: "gift", Readers: "users" };
 const statusTone: Record<string, string> = {
   "In Shelf": "bg-emerald-50 text-emerald-700 ring-emerald-100",
   "Being Read": "bg-amber-50 text-amber-800 ring-amber-100",
@@ -246,7 +248,7 @@ export function AdminDashboard() {
                 <span
                   className={`grid h-8 w-8 place-items-center rounded-lg transition ${page === itemPage ? "bg-[#543822]/15 text-[#543822]" : "bg-[#543822]/10 text-[#543822] group-hover:bg-[#543822]/15"}`}
                 >
-                  <Icon size={16} />
+                  {navMotion[itemPage] ? <AnimatedIcon name={navMotion[itemPage]!} size={16} fallback={Icon} /> : <Icon size={16} />}
                 </span>
                 {label}
               </button>
