@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { BookOpen, ChevronRight, PackageOpen, Plus, Search, X } from "lucide-react";
+import { BookOpen, ChevronRight, Layers3, PackageOpen, PencilLine, Plus, Search, X } from "lucide-react";
 import { errorMessage } from "../../lib/supabase";
 import { printBookLabels } from "./BookBarcodeLabels";
 import { EditCopyLocation, EditOneCopy, RegisterCopy } from "./EditCopyLocation";
@@ -314,12 +314,15 @@ function DetailsDrawer({ selection, revision, close, onAction, run }: {
   const toggleVolume = (id: number) => setSelectedIds(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id]);
   return <CatalogueDialog title={selection.title} close={close}>
     <RequestFeedback {...result} />
-    {!selection.bookId && rows.length > 0 && <div className="flex flex-wrap items-center gap-3 border-b border-[#e8dbce] bg-[#fffaf2] px-4 py-3 text-xs">
-      <label className="flex items-center gap-2 font-semibold"><input type="checkbox" checked={allPageSelected} onChange={() => setSelectedIds(current => allPageSelected ? current.filter(id => !pageIds.includes(id)) : [...new Set([...current, ...pageIds])])} /> Select all on this page</label>
-      <span aria-live="polite">{selectedIds.length} selected</span>
-      <button type="button" className="catalogue-control" disabled={!selectedIds.length || selectedIds.length > 100} onClick={() => setBulkOpen(true)}>Bulk edit selected</button>
-      {selectedIds.length > 100 && <span>Choose at most 100 volumes.</span>}
-      {selectedIds.length > 0 && <button type="button" className="catalogue-control" onClick={() => setSelectedIds([])}>Clear selection</button>}
+    {!selection.bookId && rows.length > 0 && <div className="sticky top-0 z-10 border-b border-[#d9bb8e] bg-[linear-gradient(110deg,#fff8e9,#f8e3c5)] px-4 py-3 shadow-[0_5px_16px_rgba(91,50,21,.08)]">
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#913b18] text-white shadow-sm"><Layers3 size={17} /></span>
+        <div className="mr-auto min-w-[140px]"><strong className="block text-xs text-[#51311e]">Choose volumes to update</strong><span aria-live="polite" className="text-[11px] text-[#89684e]">{selectedIds.length ? `${selectedIds.length} selected` : "Select one or more volumes"}</span></div>
+        <label className="flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border border-[#d6b888] bg-white/80 px-3 text-xs font-bold text-[#64432d] transition hover:bg-white"><input type="checkbox" checked={allPageSelected} onChange={() => setSelectedIds(current => allPageSelected ? current.filter(id => !pageIds.includes(id)) : [...new Set([...current, ...pageIds])])} className="h-4 w-4 accent-[#913b18]" /> Select page</label>
+        {selectedIds.length > 0 && <button type="button" className="min-h-10 rounded-xl px-3 text-xs font-bold text-[#8f3c18] hover:bg-white/60" onClick={() => setSelectedIds([])}>Clear</button>}
+        <button type="button" className="inline-flex min-h-10 items-center gap-2 rounded-xl bg-[#913b18] px-4 text-xs font-bold text-white shadow-sm transition hover:bg-[#772f13] disabled:cursor-not-allowed disabled:bg-[#c7a898]" disabled={!selectedIds.length || selectedIds.length > 100} onClick={() => setBulkOpen(true)}><PencilLine size={14} /> Bulk edit</button>
+      </div>
+      {selectedIds.length > 100 && <p className="mt-2 text-[11px] font-semibold text-rose-700">Choose at most 100 volumes for one update.</p>}
     </div>}
     {!result.loading && !result.error && !rows.length && <p className="p-4 text-sm">This title is no longer in the catalog.</p>}
     {rows.map(volume => <VolumeRow key={volume.book.book_id} volume={volume}
@@ -379,8 +382,8 @@ function VolumeRow({ volume, open, onToggle, single, onAction, revision, selecte
     ["Age rating", book.age_rating], ["Demographic", book.demographic], ["Themes", book.themes],
     ["Contributors", volume.contributors], ["Format", volume.format],
   ] as const;
-  return <article className="border-b border-[#e8dbce] p-4">
-    {selectable && <label className="mb-2 flex items-center gap-2 text-xs font-semibold"><input type="checkbox" checked={selected} onChange={onSelect} /> Select {number !== null ? `volume ${number}` : book.title}</label>}
+  return <article className={`border-b border-[#e8dbce] p-4 transition ${selected ? "bg-[#fff8e9] shadow-[inset_3px_0_0_#a94c1d]" : "bg-transparent"}`}>
+    {selectable && <label className={`mb-2 inline-flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition ${selected ? "bg-[#943b16] text-white" : "border border-[#dfc9ab] bg-white text-[#745139] hover:bg-[#fff8e9]"}`}><input type="checkbox" checked={selected} onChange={onSelect} className={`h-3.5 w-3.5 ${selected ? "accent-white" : "accent-[#913b18]"}`} /> {selected ? "Selected" : "Select"} {number !== null ? `volume ${number}` : "volume"}</label>}
     {single ? <h3 className="text-sm font-semibold">{book.title}</h3> :
       <button type="button" aria-expanded={open} aria-controls={detailsId} onClick={onToggle} className="flex w-full items-start justify-between gap-2 text-left text-sm font-semibold">
         <span>{number !== null ? `Vol. ${number} · ` : ""}{book.title}</span><ChevronRight size={16} className={`shrink-0 ${open ? "rotate-90" : ""}`} aria-hidden="true" />
