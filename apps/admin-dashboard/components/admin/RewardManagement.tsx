@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
-import { Check, Gift, ImagePlus, PackageCheck, Pencil, Plus, Search, X } from "lucide-react";
+import { Check, CircleCheck, Clock3, Gift, ImagePlus, Package, PackageCheck, Pencil, Plus, Search, X } from "lucide-react";
 import { database } from "../../lib/supabase";
 import type { DashboardData, Redemption, Reward } from "./dashboard-data";
 
@@ -20,6 +20,7 @@ export function RewardManagement({data,name,run}:{data:DashboardData;name:(id:st
   const rewards=useMemo(()=>data.rewards.filter(item=>item.reward_name.toLowerCase().includes(query.toLowerCase())&&(category==="ALL"||item.reward_category===category)&&(availability==="ALL"||(availability==="AVAILABLE"?item.is_available&&item.stock_quantity>0:!item.is_available||item.stock_quantity===0))),[data.rewards,query,category,availability]);
   const redemptions=useMemo(()=>data.redemptions.filter(item=>status==="ALL"||item.redemption_status===status),[data.redemptions,status]);
   const pending=data.redemptions.filter(item=>item.redemption_status==="PENDING").length;
+  const available=data.rewards.filter(item=>item.is_available&&item.stock_quantity>0).length;
 
   const edit=(reward?:Reward)=>setDraft(reward?{...reward,points_cost:String(reward.points_cost),stock_quantity:String(reward.stock_quantity),image_url:reward.image_url??""}:{...blank});
   const upload=async(event:ChangeEvent<HTMLInputElement>)=>{
@@ -46,7 +47,11 @@ export function RewardManagement({data,name,run}:{data:DashboardData;name:(id:st
   const setRedemption=(item:Redemption,next:"FULFILLED"|"CANCELLED")=>run(()=>database().schema("sora_v2").rpc("admin_set_redemption_status",{p_redemption_id:item.redemption_id,p_status:next}),next==="FULFILLED"?"Redemption fulfilled":"Redemption cancelled and stock restored");
 
   return <div className="space-y-6">
-    <section className="grid gap-3 sm:grid-cols-3"><Metric label="Total Products" value={data.rewards.length}/><Metric label="Available Products" value={data.rewards.filter(item=>item.is_available&&item.stock_quantity>0).length}/><Metric label="Awaiting Pickup" value={pending} accent/></section>
+    <section aria-label="Reward overview" className="grid gap-3 sm:grid-cols-3">
+      <Metric label="Total products" value={data.rewards.length} detail="Products in your catalog" icon={<Package size={20} strokeWidth={1.8}/>}/>
+      <Metric label="Available products" value={available} detail={available?"Ready for readers to redeem":"No products ready to redeem"} icon={<CircleCheck size={20} strokeWidth={1.8}/>} tone="available"/>
+      <Metric label="Awaiting pickup" value={pending} detail={pending?"Rewards to hand over":"All requests handled"} icon={<Clock3 size={20} strokeWidth={1.8}/>} tone="pickup"/>
+    </section>
     <section className="overflow-hidden rounded-2xl border border-[#eadfd3] bg-white/75 shadow-[0_16px_45px_rgba(84,56,34,.06)]">
       <div className="flex flex-col gap-3 border-b border-[#eadfd3] p-5 sm:flex-row sm:items-center sm:justify-between"><div><h2 className="font-serif text-xl font-semibold">Reward products</h2><p className="mt-1 text-xs text-[#806b59]">Images, points, stock, category, and reader availability.</p></div><button onClick={()=>edit()} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-[#953410] px-4 text-sm font-bold text-white"><Plus size={16}/>Add product</button></div>
       <div className="p-4 sm:p-5">
@@ -66,7 +71,14 @@ export function RewardManagement({data,name,run}:{data:DashboardData;name:(id:st
   </div>;
 }
 
-function Metric({label,value,accent=false}:{label:string;value:number;accent?:boolean}){return <div className={`rounded-2xl border p-5 ${accent?"border-[#e8b34f] bg-[#fff2c9]":"border-[#eadfd3] bg-white/75"}`}><span className="text-[10px] font-bold uppercase tracking-[.14em] text-[#806b59]">{label}</span><strong className="mt-2 block font-serif text-3xl">{value}</strong></div>}
+function Metric({label,value,detail,icon,tone="default"}:{label:string;value:number;detail:string;icon:ReactNode;tone?:"default"|"available"|"pickup"}){
+  const surface=tone==="pickup"?"border-[#d7b46f] bg-gradient-to-br from-[#fff8ea] to-[#f7e6c6]":tone==="available"?"border-[#dcc8a9] bg-gradient-to-br from-[#fffdf8] to-[#f5e9d7]":"border-[#d9c5ad] bg-gradient-to-br from-[#fffaf2] to-[#f2dfc2]";
+  return <div className={`relative min-w-0 overflow-hidden rounded-2xl border px-5 py-4 shadow-[0_10px_26px_rgba(63,36,18,.09)] ${surface}`}>
+    <span aria-hidden="true" className="absolute inset-y-4 left-0 w-1 rounded-r-full bg-[#c4800c]"/>
+    <div className="flex items-start justify-between gap-3"><span className="pt-1 text-[11px] font-bold uppercase tracking-[.13em] text-[#775742]">{label}</span><span aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[#ddbf87] bg-[#fff9e9] text-[#c4800c] shadow-sm">{icon}</span></div>
+    <div className="mt-1 flex flex-wrap items-end gap-x-3 gap-y-1"><strong className="font-serif text-[clamp(2.25rem,3vw,2.75rem)] leading-none tabular-nums text-[#442b1d]">{value.toLocaleString()}</strong><span className="pb-0.5 text-xs font-medium leading-5 text-[#765944]">{detail}</span></div>
+  </div>;
+}
 function Empty({text}:{text:string}){return <div className="p-8 text-center text-sm text-[#806b59]">{text}</div>}
 function Status({value}:{value:Redemption["redemption_status"]}){const tone=value==="PENDING"?"bg-amber-100 text-amber-800":value==="FULFILLED"?"bg-emerald-100 text-emerald-800":"bg-stone-200 text-stone-700";return <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${tone}`}>{value}</span>}
 function Field({label,children}:{label:string;children:ReactNode}){return <label className="block"><span className="mb-1.5 block text-xs font-bold text-[#6f4a31]">{label}</span>{children}</label>}
