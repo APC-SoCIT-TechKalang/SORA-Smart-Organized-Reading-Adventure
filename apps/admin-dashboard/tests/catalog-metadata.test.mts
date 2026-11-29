@@ -135,3 +135,14 @@ test('manga enrichment cannot overwrite trusted edition facts or cover', () => {
   assert.deepEqual(merged.themes, ['Soccer']);
   assert.equal(merged.description, manga.description);
 });
+
+test('manga enrichment moves translation credits out of the creator field', () => {
+  const edition = emptyBookMetadata('9781974709939');
+  edition.title = 'Chainsaw Man, Vol. 1';
+  edition.authors = ['Amanda Haley (Translator)', 'Sabrina Heep (Letterer)'];
+  const matched = emptyBookMetadata('9781974709939');
+  matched.authors = ['Tatsuki Fujimoto'];
+  const result = mergeMangaEnrichment(edition, matched);
+  assert.deepEqual(result.authors, ['Tatsuki Fujimoto']);
+  assert.deepEqual(result.contributors, ['Amanda Haley (Translator)', 'Sabrina Heep (Letterer)']);
+});

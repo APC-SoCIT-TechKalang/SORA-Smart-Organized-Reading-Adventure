@@ -56,6 +56,7 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
   }]
   );
   const logRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const hoverIntentTimer = useRef<number | null>(null);
   const preferencesRef = useRef<RecommendationState>({ constraints: [], seenIds: [] });
   const lastRecommendationTitles = useRef<string[]>([]);
@@ -66,8 +67,12 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
     if (!open) return;
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    const onEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown', onEscape);
+    if (window.matchMedia('(min-width: 1024px)').matches) inputRef.current?.focus();
     return () => {
       document.body.style.overflow = previous;
+      window.removeEventListener('keydown', onEscape);
     };
   }, [open]);
 
@@ -328,7 +333,7 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
           transition={{ duration: 0.32, ease: EASE }}
           className="bon-chat-panel pointer-events-auto flex origin-bottom-right flex-col overflow-hidden border border-gold"
           role="dialog"
-          aria-label="Chat with BON">
+          aria-label="Chat with BON" aria-modal="true">
           
             <div className="bon-chat-header flex items-center gap-3 border-b border-gold/40 bg-umber px-4 py-3">
               <span className="relative h-11 w-11 shrink-0 overflow-hidden rounded-[14px] border-2 border-sun bg-sand p-0.5 shadow-[0_2px_0_rgba(84,56,34,0.2)]">
@@ -397,7 +402,7 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
                         <strong className="line-clamp-2 block font-display text-[13px] text-umber">{volume.seriesName || volume.title}</strong>
                         <span className="mt-0.5 block font-body text-[11px] text-umber/70">{volume.bookType || 'Format unrecorded'}{volume.volume === 1 ? ' · Start with volume 1' : volume.volume > 1 ? ` · Volume ${volume.volume}` : ''}</span>
                         <span className="mt-1 block font-body text-[11px] leading-4 text-umber/80">{recommendation.reason}</span>
-                        <span className={`mt-1.5 block font-body text-[10px] font-800 uppercase tracking-[0.08em] ${recommendation.availableCopies && recommendation.availableCopies > 0 ? 'text-emerald-700' : 'text-rust'}`}>{recommendation.availableCopies == null ? 'Check availability in catalog' : recommendation.availableCopies > 0 ? `${recommendation.availableCopies} ${recommendation.availableCopies === 1 ? 'copy' : 'copies'} available` : 'Currently unavailable'}</span>
+                        <span className={`mt-1.5 block font-body text-[10px] font-800 uppercase tracking-[0.08em] ${recommendation.availableCopies && recommendation.availableCopies > 0 ? 'text-emerald-700' : 'text-rust'}`}>{recommendation.availableCopies == null ? 'Check shelf availability' : recommendation.availableCopies > 0 ? `${recommendation.availableCopies} ${recommendation.availableCopies === 1 ? 'copy' : 'copies'} of this ${volume.volume > 0 ? 'volume' : 'edition'} on shelf` : 'No shelf copy available'}</span>
                       </span>
                     </button>;
                   })}
@@ -461,6 +466,7 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
               </label>
               <input
               id="bon-input"
+              ref={inputRef}
               value={draft}
               disabled={thinking || catalogRefreshing}
               maxLength={500}

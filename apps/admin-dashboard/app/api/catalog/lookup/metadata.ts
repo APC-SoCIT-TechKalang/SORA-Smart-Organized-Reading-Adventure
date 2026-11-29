@@ -403,6 +403,14 @@ export function mergeMangaEnrichment(primary: BookMetadata, ...matches: BookMeta
     genres: [...primary.genres], themes: [...primary.themes], coverUrls: [...primary.coverUrls],
   };
   for (const match of matches) {
+    // ISBN providers sometimes put translation and production credits in the
+    // author slot. A title-matched manga source can suggest the creator while
+    // retaining those edition credits for librarian review.
+    const editionCredits = result.authors.filter(name => /\b(translat(?:or|ed by)|editor|letterer|typesetter)\b/i.test(name));
+    if ((!result.authors.length || editionCredits.length === result.authors.length) && match.authors.length) {
+      result.authors = cleanLabels(match.authors);
+      result.contributors = cleanLabels([...result.contributors, ...editionCredits]);
+    }
     result.originalTitle ||= match.originalTitle;
     result.romanizedTitle ||= match.romanizedTitle;
     result.series ||= match.series;
