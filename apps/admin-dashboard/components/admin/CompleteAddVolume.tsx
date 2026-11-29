@@ -18,6 +18,8 @@ import { database, usesReplacementSchema } from "../../lib/supabase";
 import type { Shelf } from "./dashboard-data";
 import { printBookLabels, type BookLabel } from "./BookBarcodeLabels";
 import { updateCatalogIdentity } from "../../lib/catalog-title";
+import { normalizeAgeRating } from "../../lib/age-rating";
+import { AgeRatingSelect } from "./AgeRatingSelect";
 
 type Props = {
   data: { shelves: Shelf[] };
@@ -198,7 +200,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
     },
     { key: "themes", label: "Themes", placeholder: "Friendship, found family" },
     { key: "demographic", label: "Demographic", placeholder: "e.g. Shonen" },
-    { key: "age_rating", label: "Age rating (minimum age)", placeholder: "e.g. 13" },
+    { key: "age_rating", label: "Age rating", placeholder: "Choose age rating" },
   ];
 
   const lookupIsbn = async (useAi = true) => {
@@ -245,7 +247,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
             typeof value === "string" &&
             value.trim()
           ) {
-            next[key] = value;
+            next[key] = key === "age_rating" ? normalizeAgeRating(value) : value;
             autoFilled.current.add(key);
           }
         }
@@ -318,7 +320,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
   const formValid = Boolean(
     form.title.trim() && authorHasFirstAndLast && form.genres.trim() && validIsbn(form.isbn) &&
     (!usesReplacementSchema || ["Manga", "Light Novel", "Adult Manga"].includes(form.book_type)) &&
-    (usesReplacementSchema || form.barcode.trim()) && form.shelf && Number.isInteger(numericAge) && numericAge >= 0 &&
+    (usesReplacementSchema || form.barcode.trim()) && form.shelf && [0, 13, 16].includes(numericAge) &&
     (!form.cover_image_url || !coverFailed || Boolean(coverFile)),
   );
 
@@ -510,11 +512,9 @@ export function CompleteAddVolume({ data, close, run }: Props) {
             return {
               error: new Error("Enter the author's first and last name."),
             };
-          if (!Number.isInteger(ageRating) || ageRating < 0)
+          if (![0, 13, 16].includes(ageRating))
             return {
-              error: new Error(
-                "Age rating must be a number, such as 13 or 18.",
-              ),
+              error: new Error("Choose Everyone, Teen, or Older Teen."),
             };
           if (!["Manga", "Light Novel", "Adult Manga"].includes(form.book_type))
             return {
@@ -939,13 +939,18 @@ export function CompleteAddVolume({ data, close, run }: Props) {
               {fields.map((item) => (
                 <label key={item.key} className={label}>
                   {item.label}
-                  <input
-                    required={item.key === "genres" || item.key === "age_rating"}
+                  {item.key === "age_rating" ? <AgeRatingSelect
+                    value={form.age_rating}
+                    onChange={(value) => update("age_rating", value)}
+                    className={`${input} ${showErrors && ![0, 13, 16].includes(numericAge) ? "border-red-600" : ""}`}
+                    required
+                  /> : <input
+                    required={item.key === "genres"}
                     value={form[item.key]}
                     onChange={(event) => update(item.key, event.target.value)}
                     placeholder={item.placeholder}
-                    className={`${input} ${showErrors && ((item.key === "genres" && !form.genres.trim()) || (item.key === "age_rating" && !Number.isInteger(numericAge))) ? "border-red-600" : ""}`}
-                  />
+                    className={`${input} ${showErrors && item.key === "genres" && !form.genres.trim() ? "border-red-600" : ""}`}
+                  />}
                   {item.key === "genres" && (
                     <span className="mt-1.5 block text-[10px] normal-case tracking-normal text-[#9d8877]">
                       Separate genres with commas.

@@ -4,10 +4,11 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 import { BookOpenCheck, Check, Layers3, LoaderCircle, Sparkles, X } from "lucide-react";
 import { database } from "../../lib/supabase";
+import { AgeRatingSelect } from "./AgeRatingSelect";
 
 type Field = "age_rating" | "book_description" | "book_genre" | "demographic" | "themes" | "publisher" | "imprint" | "book_type";
 const fields: { key: Field; label: string; hint: string; placeholder: string; wide?: boolean }[] = [
-  { key: "age_rating", label: "Minimum age", hint: "Reader age restriction", placeholder: "e.g. 13" },
+  { key: "age_rating", label: "Age rating", hint: "Everyone, Teen, or Older Teen", placeholder: "Choose age rating" },
   { key: "book_type", label: "Book type", hint: "Catalogue format", placeholder: "Choose a type" },
   { key: "book_genre", label: "Genre", hint: "Primary catalogue genre", placeholder: "e.g. Action" },
   { key: "demographic", label: "Demographic", hint: "Intended reader group", placeholder: "e.g. Shonen" },
@@ -27,11 +28,8 @@ export function BulkEditVolumes({ ids, title, close, run, done }: { ids: number[
   async function save(event: React.FormEvent) {
     event.preventDefault();
     if (busy || !enabled.length) return;
-    if (enabled.includes("age_rating") && !/^(?:0|[1-9]\d*)$/.test(values.age_rating)) {
-      setError("Enter a whole number for minimum age."); return;
-    }
-    if (enabled.includes("age_rating") && Number(values.age_rating) > 120) {
-      setError("Minimum age must be 120 or lower."); return;
+    if (enabled.includes("age_rating") && !["0", "13", "16"].includes(values.age_rating)) {
+      setError("Choose Everyone, Teen, or Older Teen."); return;
     }
     if (enabled.includes("book_type") && !values.book_type.trim()) {
       setError("Book type cannot be blank."); return;
@@ -69,9 +67,10 @@ export function BulkEditVolumes({ ids, title, close, run, done }: { ids: number[
                 <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-lg border transition ${active ? "border-[#913b18] bg-[#913b18] text-white" : "border-[#cdb393] bg-white text-transparent"}`}><Check size={14} strokeWidth={3} /></span>
                 <span className="min-w-0"><strong className="block text-sm text-[#52321f]">{label}</strong><span className="block text-[11px] text-[#92745d]">{hint}</span></span>
               </label>
-              {active && (key === "book_description" ? <textarea aria-label={label} value={values[key]} maxLength={5000} rows={4} onChange={event => setValues(current => ({ ...current, [key]: event.target.value }))} className={inputClass} placeholder={placeholder} />
+              {active && (key === "age_rating" ? <AgeRatingSelect ariaLabel={label} value={values[key]} onChange={value => setValues(current => ({ ...current, [key]: value }))} className={inputClass} required />
+                : key === "book_description" ? <textarea aria-label={label} value={values[key]} maxLength={5000} rows={4} onChange={event => setValues(current => ({ ...current, [key]: event.target.value }))} className={inputClass} placeholder={placeholder} />
                 : key === "book_type" ? <select aria-label={label} value={values[key]} onChange={event => setValues(current => ({ ...current, [key]: event.target.value }))} className={inputClass} required><option value="">Choose a type</option><option>Manga</option><option>Light Novel</option><option>Adult Manga</option></select>
-                : <input aria-label={label} type={key === "age_rating" ? "number" : "text"} min={key === "age_rating" ? 0 : undefined} max={key === "age_rating" ? 120 : undefined} maxLength={key === "book_genre" ? 100 : 5000} value={values[key]} onChange={event => setValues(current => ({ ...current, [key]: event.target.value }))} className={inputClass} placeholder={placeholder} required={key === "age_rating"} />)}
+                : <input aria-label={label} type="text" maxLength={key === "book_genre" ? 100 : 5000} value={values[key]} onChange={event => setValues(current => ({ ...current, [key]: event.target.value }))} className={inputClass} placeholder={placeholder} />)}
             </div>;
           })}</div>
           {error && <p role="alert" className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-700">{error}</p>}

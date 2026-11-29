@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom";
 import { BookOpen, ChevronRight, Layers3, PackageOpen, PencilLine, Plus, Search, X } from "lucide-react";
 import { errorMessage } from "../../lib/supabase";
+import { ageRatingLabel } from "../../lib/age-rating";
 import { printBookLabels } from "./BookBarcodeLabels";
 import { EditCopyLocation, EditOneCopy, RegisterCopy } from "./EditCopyLocation";
 import { EditBookCover } from "./EditBookCover";
@@ -379,7 +380,7 @@ function VolumeRow({ volume, open, onToggle, single, onAction, revision, selecte
     ["ISBN", book.isbn], ["Series", book.series_name], ["Original title", book.original_title], ["Romanized title", book.romanized_title],
     ["Genre", book.book_genres.map(item => item.genre).join(", ")], ["Publisher", book.publisher],
     ["Publication date", book.publication_date], ["Imprint", book.imprint], ["Type", book.book_type],
-    ["Age rating", book.age_rating], ["Demographic", book.demographic], ["Themes", book.themes],
+    ["Age rating", ageRatingLabel(book.age_rating)], ["Demographic", book.demographic], ["Themes", book.themes],
     ["Contributors", volume.contributors], ["Format", volume.format],
   ] as const;
   return <article className={`border-b border-[#e8dbce] p-4 transition ${selected ? "bg-[#fff8e9] shadow-[inset_3px_0_0_#a94c1d]" : "bg-transparent"}`}>
