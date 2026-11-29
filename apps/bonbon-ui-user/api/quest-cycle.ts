@@ -23,7 +23,7 @@ export default async function handler(request:RequestLike,response:ResponseLike)
   if(active.data?.length)return response.status(200).json({status:'existing'});
   const admin=createClient(url,secret,{auth:{persistSession:false,autoRefreshToken:false}});
   const [catalog,history,feedback,pointRows]=await Promise.all([
-    admin.schema('sora_v2').from('books').select('book_genre,book_copies(copy_status)'),
+    admin.schema('sora_v2').from('books').select('book_genre,book_copies(copy_status)').is('archived_at', null),
     admin.schema('sora_v2').from('user_quests').select('quest_id,points_awarded,quests(target_genre)').eq('user_id',readerId).order('assigned_at',{ascending:false}).limit(12),
     admin.schema('sora_v2').from('quests').select('revised_parameters').not('revised_parameters','is',null).order('updated_at',{ascending:false}).limit(10),
     admin.schema('sora_v2').from('user_quests').select('points_awarded').eq('user_id',readerId),

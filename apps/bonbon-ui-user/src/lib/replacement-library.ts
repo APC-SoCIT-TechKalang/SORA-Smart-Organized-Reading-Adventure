@@ -34,6 +34,7 @@ interface ReplacementUser {
 
 interface ReplacementReadingActivity {
   session_id: number; copy_id: number; book_id: number;
+  book_title?: string;
   started_at: string; returned_at: string | null; total_reading_minutes: number | null;
 }
 
@@ -71,7 +72,8 @@ const api = () => database().schema('sora_v2');
 async function readAll<T>(table: string, columns: string, order: string): Promise<T[]> {
   const result: T[] = [];
   for (let offset = 0; ; offset += 500) {
-    const { data, error } = await api().from(table).select(columns).order(order).range(offset, offset + 499);
+    const query = api().from(table).select(columns).order(order).range(offset, offset + 499);
+    const { data, error } = await (table === 'books' ? query.is('archived_at', null) : query);
     if (error) throw error;
     result.push(...(data as unknown as T[]));
     if (data.length < 500) return result;
@@ -80,7 +82,7 @@ async function readAll<T>(table: string, columns: string, order: string): Promis
 
 function toVolume(book: ReplacementBook, signedIn: boolean, publicAvailable?: number): Volume {
   return {
-    physicalCopies: signedIn ? (book.book_copies ?? []).map(copy => ({ copyId: copy.copy_id, status: copy.copy_status, shelfLocation: copy.shelf_location })) : undefined,
+    physicalCopies: signedIn ? (book.book_copies ?? []).filter(copy => copy.copy_status !== 'Withdrawn').map(copy => ({ copyId: copy.copy_id, status: copy.copy_status, shelfLocation: copy.shelf_location })) : undefined,
     id: String(book.book_id),
     seriesName: book.series_name,
     bookType: book.book_type,

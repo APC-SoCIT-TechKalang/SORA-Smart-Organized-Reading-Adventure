@@ -9,7 +9,7 @@ import { loadReplacementLibrary, replacementApi, requireReaderAccount, usesRepla
 import { useReaderAccess } from '../lib/use-reader-access';
 
 export interface Profile { user_id: string; username: string; first_name: string; last_name: string; birthday: string | null; bio: string | null; }
-export interface ReadingLog { reading_log_id: number; session_id?: number; copy_id?: number; book_id: number; started_at: string; returned_at: string | null; total_reading_minutes: number | null; }
+export interface ReadingLog { reading_log_id: number; session_id?: number; copy_id?: number; book_id: number; book_title?: string; started_at: string; returned_at: string | null; total_reading_minutes: number | null; }
 interface QuestProgress { quest_id: number; status: string; }
 interface Progress { total_points: number; current_streak_days: number; membership_ranks: { name: string } | null; }
 interface LibraryState {

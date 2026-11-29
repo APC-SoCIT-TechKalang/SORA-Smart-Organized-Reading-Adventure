@@ -1044,6 +1044,7 @@ select.catalogue-control { display: inline-block; width: auto; }
 }
 .catalogue-search:focus-within { outline: 2px solid #dfaa24; outline-offset: 2px; }
 .catalogue-table-wrap { overflow-x: auto; scrollbar-width: thin; }
+.catalogue-table-wrap:has(details[open]) { overflow: visible; }
 .admin-shell table.catalogue-table { width: 100%; border-radius: 0; font-size: .85rem; }
 .catalogue-table th, .catalogue-table td { padding: .7rem .8rem; text-align: left; }
 .catalogue-table td { min-width: 4rem; }

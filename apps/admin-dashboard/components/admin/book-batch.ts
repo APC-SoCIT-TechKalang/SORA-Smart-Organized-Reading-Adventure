@@ -1,6 +1,7 @@
 import { normalizeAgeRating } from "../../lib/age-rating.ts";
 
 export type BulkBookRow = {
+  queueId?: string;
   isbn: string;
   title: string;
   author: string;
@@ -29,6 +30,10 @@ export type BulkBookRow = {
   reviewed?: boolean;
   metadataValidated?: boolean;
 };
+
+export function removeQueuedRows(rows: BulkBookRow[], ids: ReadonlySet<string>) {
+  return rows.filter(row => !row.queueId || !ids.has(row.queueId));
+}
 
 export const emptyBulkRow = (): BulkBookRow => ({
   isbn: "", title: "", author: "", original_title: "", romanized_title: "",
