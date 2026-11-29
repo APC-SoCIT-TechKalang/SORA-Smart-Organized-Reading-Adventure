@@ -264,7 +264,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
       }
       setExistingBookId(result.existingBookId);
       setLookupSource(result.source);
-      setLookupWarnings([...(lookupNumber !== form.isbn ? [`Completed the check digit: ${lookupNumber}. Verify it against the book.`] : []), ...(result.warnings || [])]);
+      setLookupWarnings([...(lookupNumber !== form.isbn ? [`Check the completed ISBN against the book: ${lookupNumber}.`] : []), ...(result.warnings || []).filter(warning => /conflict|omnibus/i.test(warning))]);
       setLookupSources(result.sources || []);
       setFieldSources(result.fieldSources || {});
       setAiFields(result.aiFields || []);
@@ -699,12 +699,10 @@ export function CompleteAddVolume({ data, close, run }: Props) {
               </p>
             )}
             {lookupSource && (
-              <div className="mt-3 rounded-xl border border-[#dfcfbe] bg-[#fffaf1] px-3.5 py-3 text-[10px] leading-4 text-[#795a42]">
-                <p className="font-bold uppercase tracking-[.12em] text-[#8a481d]">Lookup completed · English metadata</p>
-                <p className="mt-1">{lookupMessage}</p>
-                <p className="mt-1 font-semibold">{lookupSource === "catalog" ? "Existing catalog edition refreshed." : "ISBN metadata loaded."}</p>
-                {reviewFields.length > 0 && <p className="mt-1 font-semibold">{reviewFields.length} field{reviewFields.length === 1 ? "" : "s"} need review: {reviewFields.join(", ")}.</p>}
-                {lookupWarnings.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-4">{lookupWarnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
+              <div className="mt-3 rounded-xl border border-[#dfcfbe] bg-[#fffaf1] px-3.5 py-3 text-xs leading-5 text-[#795a42]" role="status">
+                <p className="font-semibold text-[#6f462c]">{lookupSource === "catalog" ? "Existing edition found" : "ISBN lookup complete"}</p>
+                {reviewFields.length > 0 ? <p className="mt-1">Please review: {[...new Set(reviewFields)].join(", ")}.</p> : <p className="mt-1">Book details are ready for your review.</p>}
+                {lookupWarnings.map(warning => <p key={warning} className="mt-1">{warning}</p>)}
               </div>
             )}
             {titleSearchAvailable && (

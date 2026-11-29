@@ -6,6 +6,9 @@ export function standardCatalogTitle(title: string, series: string, volume: stri
       !/^\d+$/.test(number) || /omnibus|deluxe|collector|edition|\d+\s*[-–]\s*\d+|\d+\s*-in-\s*\d+/i.test(`${title} ${name}`)) return title;
   const titleBase = title.trim().replace(/(?:[,.:\s-]+(?:vol(?:ume)?\.?|book)\s*#?\s*)?\d+\s*$/i, "").replace(/[,.:\s-]+$/, "");
   const comparable = (value:string) => value.toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
+  const numberedSubtitle = title.trim().match(/^(.*?)[,\s-]+(\d+)\s*:\s*\S/);
+  if (numberedSubtitle && comparable(numberedSubtitle[1]) === comparable(name) && Number(numberedSubtitle[2]) === Number(number))
+    return `${name.replace(/[,\s]+$/, "")}, Vol. ${Number(number)}`;
   if (titleBase && comparable(titleBase) !== comparable(name)) return title;
   return `${name.replace(/[,\s]+$/, "")}, Vol. ${Number(number)}`;
 }

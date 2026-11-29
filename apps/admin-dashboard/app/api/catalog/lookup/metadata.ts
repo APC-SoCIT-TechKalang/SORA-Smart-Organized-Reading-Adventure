@@ -122,6 +122,10 @@ export function parseEditionTitle(title: string) {
   const range = normalized.match(/\(\s*vol(?:ume)?s?\.?\s*(\d+(?:\.\d+)?\s*-\s*\d+(?:\.\d+)?)\s*\)/i)?.[1]?.replace(/\s/g, "") ?? "";
   const omnibus = normalized.match(/^(.*?)[\s,:-]+omnibus(?:\s+(?:vol(?:ume)?\.?\s*)?)?\s*(\d+(?:\.\d+)?)\b/i);
   if (omnibus) return { series: omnibus[1].trim(), volume: omnibus[2], collectedVolumeRange: range };
+  // ISBN providers often put the volume before an edition subtitle.
+  const numberedSubtitle = normalized.match(/^(.*?)[,\s-]+(\d+(?:\.\d+)?)\s*:\s*\S/);
+  if (numberedSubtitle && Number(numberedSubtitle[2]) < 1900)
+    return { series: numberedSubtitle[1].trim(), volume: numberedSubtitle[2], collectedVolumeRange: range };
   const explicit = normalized.match(/^(.*?)(?:[,.\s:-]+(?:vol(?:ume)?\.?|book)\s*#?\s*)(\d+(?:\.\d+)?)\b/i);
   if (explicit) return { series: explicit[1].replace(/[(:\s-]+$/, "").trim(), volume: explicit[2], collectedVolumeRange: range };
   const japanese = normalized.match(/^(.*?)\s*第?(\d+)巻$/u);

@@ -28,3 +28,11 @@ test('series and volume changes regenerate titles while retaining manual overrid
   assert.equal(updateCatalogIdentity(form,'volume_number','2').title,'Naruto, Vol. 2');
   assert.equal(updateCatalogIdentity({...form,title:'My curated edition'},'volume_number','2').title,'My curated edition');
 });
+test('a numbered subtitle in an exact ISBN title yields a stable volume identity',()=>{
+  for (const kind of ['Manga','Light Novel']) {
+    const edition = parseEditionTitle('Moonlight Kitchen 4: A New Recipe');
+    assert.equal(edition.series,'Moonlight Kitchen');
+    assert.equal(edition.volume,'4');
+    assert.equal(standardCatalogTitle('Moonlight Kitchen 4: A New Recipe',edition.series,edition.volume,kind),'Moonlight Kitchen, Vol. 4');
+  }
+});
