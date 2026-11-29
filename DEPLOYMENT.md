@@ -202,6 +202,15 @@ before deploying the improved Add Volume workflow. It adds reviewed metadata
 provenance, acquisition dates, checksum validation, duplicate-ISBN reuse, and
 atomic creation of a catalog edition plus its uniquely barcoded physical copy.
 
+Apply `supabase/replacement/041_username_and_admin_membership.sql` before deploying
+the username-only account form and admin membership editor. It restricts direct
+reader updates to `users.username` and extends the librarian-only reader profile
+operation to switch between Wanderer, Guild Member, and Guild Adventurer. Existing
+balances, ranks, membership status, and expiry dates are preserved. Selecting a
+tier does not activate or renew a membership; use the existing activation flow.
+Legacy installations using `public.profiles` should instead apply
+`supabase/migrations/011_reader_username_only.sql` for username-only permissions.
+
 Apply `supabase/replacement/026_admin_edit_catalog_metadata.sql` to enable the
 catalogue pencil action to update book information as well as cover art.
 

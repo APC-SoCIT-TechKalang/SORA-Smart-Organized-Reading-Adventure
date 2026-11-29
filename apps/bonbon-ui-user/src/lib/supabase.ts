@@ -11,6 +11,7 @@ export function errorMessage(error: unknown) {
   const message = error && typeof error === 'object' && 'message' in error ? String(error.message) : '';
   const status = error && typeof error === 'object' && 'status' in error ? Number(error.status) : 0;
   const normalized = message.toLowerCase();
+  if (normalized.includes('username') && (normalized.includes('duplicate') || normalized.includes('unique'))) return 'That username is already taken. Choose another username.';
   if (normalized.includes('invalid login credentials')) return 'No account found with this email, or the password is incorrect. Please try again.';
   if (normalized.includes('email not confirmed')) return 'Please confirm your email address before signing in.';
   if (normalized.includes('too many requests') || normalized.includes('rate limit')) return 'Too many sign-in attempts. Please wait a moment and try again.';

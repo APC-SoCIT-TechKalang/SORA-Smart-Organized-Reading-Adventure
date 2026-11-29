@@ -24,6 +24,7 @@ interface ReplacementBook {
 
 interface ReplacementUser {
   id: string;
+  username: string;
   first_name: string;
   last_name: string;
   birthdate: string;
@@ -50,7 +51,7 @@ export interface RedemptionReceipt { redemption_id:number; reference:string; rew
 
 export interface ReplacementLibraryData {
   volumes: Volume[];
-  profile: { user_id: string; first_name: string; last_name: string; birthday: string | null; bio: null } | null;
+  profile: { user_id: string; username: string; first_name: string; last_name: string; birthday: string | null; bio: null } | null;
   logs: { reading_log_id: number; session_id?: number; copy_id?: number; book_id: number; started_at: string; returned_at: string | null; total_reading_minutes: number | null }[];
   rank: string;
   rankPoints: number;
@@ -143,7 +144,7 @@ export async function loadReplacementLibrary(session: Session | null): Promise<R
     await fetch('/api/quest-cycle', { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}` }, cache: 'no-store' });
   } catch { /* The database dashboard still assigns the safe template fallback. */ }
   const [user, dashboard, activity, rewards, redemptions] = await Promise.all([
-    api().from('users').select('id,first_name,last_name,birthdate,is_active,membership_rank').eq('id', userId).single(),
+    api().from('users').select('id,username,first_name,last_name,birthdate,is_active,membership_rank').eq('id', userId).single(),
     api().rpc('reader_quest_dashboard'),
     api().rpc('reader_book_activity'),
     api().from('rewards').select('reward_id,reward_name,reward_category,points_cost,stock_quantity,is_available,image_url').order('points_cost'),
@@ -159,7 +160,7 @@ export async function loadReplacementLibrary(session: Session | null): Promise<R
   if (!profile.is_active) throw new Error('This reader account has been deactivated. Ask library staff for help.');
   return {
     ...base,
-    profile: { user_id: profile.id, first_name: profile.first_name,
+    profile: { user_id: profile.id, username: profile.username, first_name: profile.first_name,
       last_name: profile.last_name, birthday: profile.birthdate, bio: null },
     logs: (activity.data as ReplacementReadingActivity[]).map(item => ({
       reading_log_id: -((item.session_id * 1000000) + item.copy_id),

@@ -1406,6 +1406,7 @@ function ReaderDetailsDrawer({ entry, close, run }: {
   const [firstName, setFirstName] = useState(reader.first_name);
   const [lastName, setLastName] = useState(reader.last_name);
   const [birthday, setBirthday] = useState(reader.birthday ?? "");
+  const [membershipType, setMembershipType] = useState(reader.membership_type ?? "");
   const [cardUid, setCardUid] = useState(libraryCard?.librarycard_rfid ?? "");
   const [saving, setSaving] = useState(false);
   useEffect(() => {
@@ -1441,7 +1442,7 @@ function ReaderDetailsDrawer({ entry, close, run }: {
         const previousCardUid = normalizePhysicalCardUid(libraryCard?.librarycard_rfid ?? "");
         const cardChanged = Boolean(normalizedCardUid && normalizedCardUid !== previousCardUid);
         const ok = await run(async () => {
-          const profileResult = await replacementDb().rpc("admin_update_reader_profile", { p_user_id: reader.user_id, p_first_name: firstName.trim(), p_last_name: lastName.trim(), p_birthdate: birthday });
+          const profileResult = await replacementDb().rpc("admin_update_reader_profile", { p_user_id: reader.user_id, p_first_name: firstName.trim(), p_last_name: lastName.trim(), p_birthdate: birthday, p_membership_type: membershipType || null });
           if (profileResult.error || !cardChanged) return profileResult;
           return replacementDb().rpc("admin_assign_library_card", { p_user_id: reader.user_id, p_rfid: normalizedCardUid });
         }, cardChanged ? "Reader profile and library card updated" : "Reader profile updated");
@@ -1457,6 +1458,7 @@ function ReaderDetailsDrawer({ entry, close, run }: {
           <ReaderDetail label="Birthday" value={reader.birthday ? new Date(reader.birthday).toLocaleDateString() : "Not provided"} />
         </div>
         {usesReplacementSchema && <fieldset disabled={saving} className="mt-6 grid gap-4 rounded-xl border border-[#eadfd3] bg-white p-4 sm:grid-cols-2 sm:p-5"><legend className="px-2 font-serif text-lg font-semibold">Edit reader information</legend><label className="text-xs font-bold">First name<input required maxLength={255} value={firstName} onChange={event => setFirstName(event.target.value)} className="mt-2 min-h-11 w-full rounded-lg border border-[#d8c3ad] px-3 text-sm font-normal" /></label><label className="text-xs font-bold">Last name<input required maxLength={255} value={lastName} onChange={event => setLastName(event.target.value)} className="mt-2 min-h-11 w-full rounded-lg border border-[#d8c3ad] px-3 text-sm font-normal" /></label><label className="text-xs font-bold sm:col-span-2">Birthday<input required type="date" max={new Date().toISOString().slice(0, 10)} value={birthday} onChange={event => setBirthday(event.target.value)} className="mt-2 min-h-11 w-full rounded-lg border border-[#d8c3ad] px-3 text-sm font-normal" /></label></fieldset>}
+        {usesReplacementSchema && <label className="mt-5 block rounded-xl border border-[#eadfd3] bg-white p-5 text-xs font-bold">Membership<select value={membershipType} disabled={saving} onChange={event => setMembershipType(event.target.value)} className="mt-2 min-h-11 w-full rounded-lg border border-[#d8c3ad] bg-white px-3 text-sm font-normal"><option value="" disabled>Not activated</option><option value="Wanderer">Wanderer</option><option value="Guild Member">Guild Member</option><option value="Guild Adventurer">Guild Adventurer</option></select><span className="mt-2 block font-normal text-[#8d735e]">Changes preserve the current time balance, membership status, and expiry.</span></label>}
         <section className="mt-5 rounded-xl border border-[#eadfd3] bg-[#faf6ef] p-4 sm:p-5" aria-labelledby="library-card-information-title">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 id="library-card-information-title" className="font-serif text-lg font-semibold text-[#543822]">Library Card Information</h3>

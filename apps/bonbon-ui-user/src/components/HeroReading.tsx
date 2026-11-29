@@ -10,7 +10,7 @@ export function HeroReading() {
   const activeBook = borrowed[0] ? volumeById(borrowed[0].volumeId) : undefined;
   const book = activeBook ?? [...volumes].sort((a, b) => scoreBook(b) - scoreBook(a) || a.title.localeCompare(b.title))[0];
   const progress = Math.max(0, Math.min(100, borrowed[0]?.progress ?? 0));
-  const firstName = profile?.first_name?.trim();
+  const firstName = profile?.username?.trim();
   const openBook = () => setSection(activeBook ? 'shelf' : 'catalog');
   const openShelf = () => session ? setSection('shelf') : window.dispatchEvent(new Event('tankobonbon:open-auth'));
 

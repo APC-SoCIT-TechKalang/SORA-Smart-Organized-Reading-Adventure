@@ -14,7 +14,7 @@ export function Shelf() {
 
   const active = logs.filter((log) => !log.returned_at);
   const history = logs.filter((log) => log.returned_at);
-  const displayName = profile?.first_name?.trim() || 'Reader';
+  const displayName = profile?.username?.trim() || 'Reader';
 
   return (
     <div className="space-y-6 sm:space-y-8">
