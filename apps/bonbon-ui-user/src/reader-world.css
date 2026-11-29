@@ -1,7 +1,7 @@
 .reader-world {
   --reader-ink: #2b170e;
   --reader-light: #fff5df;
-  --reader-gold: #f5cb73;
+  --reader-gold: var(--ui-icon-gold);
   --reader-serif: Cinzel, Georgia, serif;
   isolation: isolate;
   overflow-x: clip;
@@ -272,6 +272,11 @@
 .reader-page-heading p { margin-top: .35rem; color: #f1d7b9; font-size: .85rem; }
 .reader-page-heading select { color: #422315; }
 .reader-page-heading label { max-width: 100%; }
+.catalog-borrow-action{display:flex;flex:none;flex-direction:column;align-items:center;gap:5px;margin-left:auto}
+.catalog-borrow-action button{display:inline-flex;min-height:46px;align-items:center;justify-content:center;gap:9px;padding:10px 17px;font-size:14px;font-weight:800;white-space:nowrap}
+.catalog-borrow-action svg{width:18px;height:18px}
+.reader-page-heading .catalog-borrow-action span{margin:0;color:#f0d4ab;font-size:11px;text-align:center}
+@media(max-width:650px){.catalog-borrow-action{width:100%;align-items:stretch;margin-left:0}.catalog-borrow-action button{width:100%}}
 
 .reader-world :is(.reader-catalog-controls, .reader-shelf-history, .reader-seat-preview, .library-map-shell) {
   border: 1px solid #b88c565c;

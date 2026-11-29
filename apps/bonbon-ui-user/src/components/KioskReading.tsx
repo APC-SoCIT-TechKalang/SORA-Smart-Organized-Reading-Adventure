@@ -22,11 +22,9 @@ export function KioskReading() {
   const { profile, refresh } = useGame();
   const [seats, setSeats] = useState<Seat[]>([]);
   const [active, setActive] = useState<Active | null>(null);
-  const [activeBookCount, setActiveBookCount] = useState(0);
   const [selected, setSelected] = useState<number | null>(null);
   const [reservation, setReservation] = useState<Reservation | null>(null);
   const [account, setAccount] = useState<ReadingAccount | null>(null);
-  const [barcode, setBarcode] = useState('');
   const [checkedIn, setCheckedIn] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const [staff, setStaff] = useState(false);
@@ -36,7 +34,6 @@ export function KioskReading() {
   const [loaded, setLoaded] = useState(false);
   const [now, setNow] = useState(Date.now());
   const mutation = useRef(false);
-  const scanner = useRef<HTMLInputElement>(null);
   const feedback = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -48,7 +45,7 @@ export function KioskReading() {
     if (result.error) throw result.error;
     if (user.error) throw user.error;
     const state = result.data as ReadingState;
-    setSeats(state.seats); setActive(state.active); setActiveBookCount(state.books?.length ?? 0);
+    setSeats(state.seats); setActive(state.active);
     setCheckedIn(state.checked_in); setWaiting(state.waiting);
     setStaff(state.staff); setLoaded(true);
     setReservation(state.reservation ?? null);
@@ -79,7 +76,7 @@ export function KioskReading() {
     mutation.current = true; setBusy(true); setError(''); setMessage('');
     try { await action(); await load(); await refresh(); }
     catch (cause) { setError(errorMessage(cause)); }
-    finally { mutation.current = false; setBusy(false); scanner.current?.focus({ preventScroll: true }); }
+    finally { mutation.current = false; setBusy(false); }
   };
   const call = async (name: string, args?: Record<string, unknown>) => {
     const result = await replacementApi().rpc(name, args);
@@ -96,32 +93,31 @@ export function KioskReading() {
   const elapsedReadingSeconds = reading && active ? Math.max(0, (now - new Date(active.borrow_date).getTime()) / 1000) : 0;
   const liveRemainingSeconds = account ? Math.max(0, account.remaining_minutes * 60 - elapsedReadingSeconds) : 0;
   const hasTime = unlimited || liveRemainingSeconds > 0;
-  const atBookLimit = activeBookCount >= 3;
   const readingIssue = !membershipActive ? 'An active, unexpired membership is required. Ask library staff to activate your membership.'
-    : !hasTime ? 'You have 0 reading minutes. Ask the librarian to add reading time in the admin Top-up terminal, then scan your book again.' : '';
-  const input = 'tb-input mt-2 w-full rounded-lg px-3 py-3';
+    : !hasTime ? 'You have 0 reading minutes. Ask the librarian to add reading time in the admin Top-up terminal.' : '';
   const button = 'tb-button-primary tb-cut-sm min-h-12 px-5 py-3 disabled:opacity-50';
 
   return <section className="tb-surface tb-cut-lg space-y-5 border border-gold/35 p-5 sm:p-7" aria-label="Kiosk reading session">
-    <div><p className="tb-eyebrow">In-library kiosk</p><h2 className="mt-1 font-display text-2xl font-800">Choose a seat & scan your book</h2>
-      <p className="mt-2 text-sm text-umber/70">Choose your spot on the lounge map and confirm it. We’ll hold it for 5 minutes while you scan your book.</p></div>
+    <div><p className="tb-eyebrow">In-library kiosk</p><h2 className="mt-1 font-display text-2xl font-800">Choose your reading seat</h2>
+      <p className="mt-2 text-sm text-umber/70">Choose your spot on the lounge map and confirm it. We’ll hold it for 5 minutes while you borrow a book in Browse Books.</p></div>
     {!loaded && <p role="status">Loading seat and session information...</p>}
     {staff ? <>
       <p role="status">Librarian accounts use the admin dashboard. Sign out here and use a reader account for the kiosk.</p>
     </> : <>
-      {!checkedIn && loaded && <p className="rounded bg-parch/40 p-3">Please have a librarian approve your check-in before scanning a book.</p>}
+      {!checkedIn && loaded && <p className="rounded bg-parch/40 p-3">Please have a librarian approve your check-in before choosing a seat.</p>}
       <LibrarySeatMap seats={seats} selectedId={selected} ownSeatId={active?.seat_id} heldSeatId={hasHold ? reservation?.seat_id : undefined} disabled={busy || !loaded} onSelect={setSelected} />
       {loaded && seats.length === 0 && <p role="status" className="rounded bg-parch/40 p-3 text-sm">The layout is ready. Library staff need to load the 20 seat records before booking opens.</p>}
       {loaded && !active && !hasHold && seats.length > 0 && available.length === 0 && <div className="space-y-3"><p>All seats are currently occupied.</p><button className={button} disabled={busy || waiting} onClick={() => void run(async () => {
         await call('kiosk_join_waitlist'); setMessage('You joined the waitlist. Keep this page open for a seat availability notice.');
       })}>{waiting ? 'You are on the waitlist' : 'Join seat waitlist'}</button></div>}
-      {waiting && !hasHold && available.length > 0 && <p role="status" className="rounded bg-parch/50 p-4">A seat is now available! Choose and confirm one, then scan your book.</p>}
+      {waiting && !hasHold && available.length > 0 && <p role="status" className="rounded bg-parch/50 p-4">A seat is now available! Choose and confirm one, then borrow your book in Browse Books.</p>}
       {chosen?.seat_status === 'AVAILABLE' && <p role="status">Selected: Seat {chosen.seat_number} · {chosen.seat_area}</p>}
       {!active && chosen?.seat_status === 'AVAILABLE' && <button className={button} disabled={busy || !loaded || !checkedIn || !!readingIssue} onClick={() => void run(async () => {
-        await call('kiosk_reserve_seat', { p_seat_id: selected }); setSelected(null); setMessage('Seat confirmed. Scan your book within 5 minutes to start reading.');
+        await call('kiosk_reserve_seat', { p_seat_id: selected }); setSelected(null); setMessage('Seat confirmed. Borrow a book in Browse Books within 5 minutes to start reading.');
+        window.dispatchEvent(new Event('tankobonbon:seat-confirmed'));
       })}>Confirm seat {chosen.seat_number}</button>}
       {!active && hasHold && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rust/25 bg-parch/40 p-4">
-        <div><p className="font-800">Your seat: {seats.find(seat => seat.seat_id === reservation.seat_id)?.seat_number}</p><p className="mt-1 text-sm">Held for {Math.floor(holdSeconds / 60)}:{String(holdSeconds % 60).padStart(2, '0')} · Scan your book to begin.</p></div>
+        <div><p className="font-800">Your seat: {seats.find(seat => seat.seat_id === reservation.seat_id)?.seat_number}</p><p className="mt-1 text-sm">Held for {Math.floor(holdSeconds / 60)}:{String(holdSeconds % 60).padStart(2, '0')} · Borrow a book in Browse Books to begin.</p></div>
         <button type="button" disabled={busy} className="tb-button-secondary rounded-lg px-4 py-2 text-sm" onClick={() => void run(async () => {
           await call('kiosk_cancel_seat'); setSelected(null); setMessage('Seat released. You can choose another spot.');
         })}>Release seat</button>
@@ -137,18 +133,6 @@ export function KioskReading() {
         {error && <p role="alert" className="rounded-lg border border-rust/40 bg-rust/10 p-3">{error}</p>}
         {message && <p role="status" className="rounded-lg border border-gold/40 p-3">{message}</p>}
       </div>
-      <form onSubmit={event => { event.preventDefault(); void run(async () => {
-        if (readingIssue) throw new Error(readingIssue);
-        if (active && atBookLimit) throw new Error('You can have a maximum of three books at one time. Return one before scanning another book.');
-        const result = await call('kiosk_scan_book', { p_barcode: barcode.trim(), p_seat_id: active ? null : reservation?.seat_id }) as { error?: string; title: string };
-        if (result.error) throw new Error(result.error);
-        setBarcode(''); setSelected(null); setMessage(`${result.title} ${active ? 'added to your session' : 'scanned. Your reading session has started'}.`);
-      }); }}>
-        {active && <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-gold/25 bg-parch/25 px-3 py-2.5 text-sm"><span><span className="block font-700">Books currently with you</span><small className="mt-0.5 block text-[10px] text-umber/55">Returning a book immediately frees one slot.</small></span><strong className={atBookLimit ? 'text-rust' : 'text-umber'}>{activeBookCount} / 3</strong></div>}
-        <label className="block font-700">Book ISBN or copy barcode<input ref={scanner} className={input} value={barcode} onChange={event => setBarcode(event.target.value)} autoComplete="off" required maxLength={100} placeholder={atBookLimit ? 'Return one book to free a slot' : 'Scan here, then press Enter'} disabled={busy || !loaded || !checkedIn || atBookLimit} /></label>
-        <p className="mt-2 text-xs text-umber/65">USB barcode scanners can type into this field and submit with Enter. You can also enter a barcode manually for testing.</p>
-        <button className={`${button} mt-4`} disabled={busy || !loaded || !checkedIn || !!readingIssue || !barcode.trim() || (!active && !hasHold) || active?.session_status === 'CHECKOUT PENDING' || atBookLimit}>{busy ? 'Saving...' : atBookLimit ? 'Return one book to add another' : active ? 'Scan & add book' : 'Scan & start session'}</button>
-      </form>
     </>}
   </section>;
 }

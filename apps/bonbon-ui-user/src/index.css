@@ -22,6 +22,7 @@ body,
   --color-ink-muted: #735f50;
   --color-accent: #9d3c1b;
   --color-gold: #b77912;
+  --ui-icon-gold: #f5cb73;
   --color-line: rgba(117, 75, 24, 0.22);
   --shadow-sm: 0 1px 2px rgba(64, 43, 29, 0.05), 0 8px 24px rgba(64, 43, 29, 0.06);
   --shadow-lg: 0 24px 64px rgba(64, 43, 29, 0.16);
@@ -2891,4 +2892,18 @@ textarea.tb-input:focus {
     min-height: 1.875rem;
     padding: .2rem .55rem;
   }
+}
+
+/* Standard interface icons share the same antique gold as the reader sidebar.
+   Status icons keep the semantic color supplied by their component. */
+#root svg.lucide:not(:is([class*="text-emerald"], [class*="text-green"], [class*="text-red"], [class*="text-rose"], [class*="text-amber"], [class*="text-yellow"], [class*="text-orange"], [class*="text-blue"], [class*="text-sky"])),
+#root .app-animated-icon {
+  color: var(--ui-icon-gold);
+  flex-shrink: 0;
+  filter: drop-shadow(0 1px 0 rgba(57, 30, 17, .7));
+}
+#root svg.lucide { filter: drop-shadow(0 1px 0 rgba(57, 30, 17, .7)); }
+#root svg.lucide { stroke-width: 2; }
+#root :is([class*="text-emerald"], [class*="text-green"], [class*="text-red"], [class*="text-rose"], [class*="text-amber"], [class*="text-yellow"], [class*="text-orange"], [class*="text-blue"], [class*="text-sky"]) svg.lucide {
+  color: inherit;
 }

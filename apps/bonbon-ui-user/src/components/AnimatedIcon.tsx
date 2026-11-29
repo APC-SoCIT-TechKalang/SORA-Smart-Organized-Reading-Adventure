@@ -31,7 +31,7 @@ type Props = {
 };
 
 /** Visual only: keep click handlers and accessible names on the owning button. */
-export function AnimatedIcon({ name, size = 20, color = 'currentColor', trigger = 'hover', speed = 1, active = false, disabled = false, loading = false, label, fallback: Fallback, variant = 'reader', className = '' }: Props) {
+export function AnimatedIcon({ name, size = 20, color = 'var(--ui-icon-gold)', trigger = 'hover', speed = 1, active = false, disabled = false, loading = false, label, fallback: Fallback, variant = 'reader', className = '' }: Props) {
   const [reducedMotion, setReducedMotion] = useState(false);
   useEffect(() => {
     const preference = window.matchMedia('(prefers-reduced-motion: reduce)');

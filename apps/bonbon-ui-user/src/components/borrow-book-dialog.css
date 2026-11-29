@@ -1,0 +1,31 @@
+.borrow-overlay{position:fixed;inset:0;z-index:110;display:flex;align-items:center;justify-content:center;padding:clamp(12px,3vw,28px);background:rgba(35,17,10,.7);backdrop-filter:blur(7px)}
+.borrow-dialog{width:min(100%,510px);max-height:min(90dvh,760px);overflow-y:auto;border:1px solid #d4aa69;border-radius:22px;background:#fff8eb;color:#4b2d20;box-shadow:0 30px 90px rgba(24,9,2,.4);animation:borrow-enter .22s ease-out}
+.borrow-header{display:flex;align-items:center;gap:15px;padding:23px 25px 20px;border-bottom:1px solid #e9d2b0;background:linear-gradient(125deg,#fffaf0,#f4dfba)}
+.borrow-header p{margin:0;color:#a84a1f;font-size:11px;font-weight:800;letter-spacing:.16em;text-transform:uppercase}
+.borrow-header h2{margin:4px 0 0;font:900 clamp(25px,4vw,32px)/1.1 Georgia,serif}
+.borrow-icon{display:grid;width:50px;height:50px;flex:none;place-items:center;border:1px solid #dbb473;border-radius:14px;background:#f7e8c9;color:#a34116}
+.borrow-icon svg{width:25px;height:25px}
+.borrow-close{display:grid;width:42px;height:42px;margin-left:auto;flex:none;place-items:center;border:1px solid #d9bd9a;border-radius:50%;background:#fff9ee;color:#503121;cursor:pointer}
+.borrow-close svg{width:19px;height:19px}
+.borrow-body{padding:23px 25px 25px}
+.borrow-body>p:first-child{margin:0 0 18px;line-height:1.5}
+.borrow-selected,.borrow-status{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px;padding:12px 15px;border:1px solid #dfc59e;border-radius:12px;background:#f9ecd5}
+.borrow-selected{justify-content:flex-start}
+.borrow-selected svg{width:22px;flex:none;color:#a34517}
+.borrow-selected span{display:flex;min-width:0;flex-direction:column;gap:2px}
+.borrow-selected small{color:#8d6b53;font-size:11px;text-transform:uppercase;letter-spacing:.1em}
+.borrow-selected strong{overflow-wrap:anywhere}
+.borrow-status{font-size:13px}.borrow-status strong{text-align:right}
+.borrow-body form label{display:block;margin-bottom:8px;font-weight:800}
+.borrow-body form input{width:100%;min-height:52px;padding:0 14px;font-size:16px}
+.borrow-note{margin:10px 0 15px;color:#856e5d;font-size:13px;line-height:1.5}
+.borrow-error,.borrow-success{padding:12px 14px;border-radius:10px;font-size:14px;line-height:1.45}
+.borrow-error{border:1px solid #d6a090;background:#fff0ec;color:#9d321e}
+.borrow-success{border:1px solid #8ab79b;background:#eef8ef;color:#255c3c}
+.borrow-submit,.borrow-seat{width:100%;min-height:50px;justify-content:center;padding:10px 16px;font-weight:800}
+.borrow-submit svg{width:19px;height:19px}.borrow-seat{margin-top:12px}
+.borrow-continue{display:block;min-height:44px;margin:12px auto 0;padding:8px 14px;border:0;background:transparent;color:#6b3922;font-weight:700;text-decoration:underline;cursor:pointer}
+.borrow-dialog :focus-visible{outline:3px solid #d49b37;outline-offset:2px}
+@keyframes borrow-enter{from{opacity:0;transform:translateY(12px) scale(.98)}to{opacity:1;transform:none}}
+@media(max-width:520px){.borrow-overlay{align-items:flex-end;padding:0}.borrow-dialog{max-height:94dvh;border-radius:20px 20px 0 0}.borrow-header,.borrow-body{padding-left:18px;padding-right:18px}.borrow-status{align-items:flex-start;flex-direction:column}.borrow-status strong{text-align:left}}
+@media(prefers-reduced-motion:reduce){.borrow-dialog{animation:none}}

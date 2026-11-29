@@ -6,6 +6,7 @@ import type { Volume } from '../types/library';
 import { catalogVolumeNumber } from '../lib/catalog-series';
 import { splitCatalogGenres } from '../lib/catalog-genres';
 import { useGame } from '../contexts/GameContext';
+import { usesReplacementSchema } from '../lib/replacement-library';
 
 import { ShelfLocation } from './ShelfLocation';
 import './catalog-readability.css';
@@ -54,6 +55,12 @@ export function VolumeDrawer({ volume, coverImage, onClose }: VolumeDrawerProps)
 
   const startReading = () => {
     if (!volume) return;
+    if (usesReplacementSchema) {
+      const id = volume.id;
+      onClose();
+      window.setTimeout(() => window.dispatchEvent(new CustomEvent('tankobonbon:borrow-book', { detail: { volumeId: id } })), 0);
+      return;
+    }
     if (!session) {
       onClose();
       window.dispatchEvent(new CustomEvent('tankobonbon:open-auth', { detail: { volumeId: volume.id } }));

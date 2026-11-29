@@ -182,6 +182,7 @@ export function KioskApp() {
     setMessage('');
     setStatus('ready');
     window.scrollTo({ top: browseScrollY.current, behavior: 'smooth' });
+    window.dispatchEvent(new Event('tankobonbon:borrow-auth-cancelled'));
     const volumeId = sessionStorage.getItem('sora.kiosk.selected-volume');
     if (volumeId) {
       sessionStorage.removeItem('sora.kiosk.selected-volume');

@@ -4,6 +4,7 @@ import { SideRail } from './SideRail';
 import { MobileNav } from './MobileNav';
 import { ToastStack } from './ToastStack';
 import { BonChatbot } from './BonChatbot';
+import { BorrowBookDialog } from './BorrowBookDialog';
 import { Archive } from '../pages/Archive';
 import { Catalog } from '../pages/Catalog';
 import { Shelf } from '../pages/Shelf';
@@ -88,6 +89,7 @@ export function AppShell({ bonAutoPeek, catalogLayout, guest = false, showGuestN
         </div>
       </main>
       <ToastStack />
+      <BorrowBookDialog />
       {(!guest || showGuestNavigation) && <MobileNav guest={guest} onNavigate={navigate} />}
       {!guest && section !== 'shelf' ? <BonChatbot autoPeek={bonAutoPeek} /> : null}
     </div>

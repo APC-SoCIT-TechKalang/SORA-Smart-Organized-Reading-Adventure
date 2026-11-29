@@ -11,7 +11,7 @@ export function ReaderGuestHome() {
 
 function ReaderGuestContent() {
   const [authMode, setAuthMode] = useState<'login' | null>(null);
-  const closeAuth = useCallback(() => setAuthMode(null), []);
+  const closeAuth = useCallback(() => { setAuthMode(null); window.dispatchEvent(new Event('tankobonbon:borrow-auth-cancelled')); }, []);
 
   useEffect(() => {
     const openSignIn = () => setAuthMode('login');
