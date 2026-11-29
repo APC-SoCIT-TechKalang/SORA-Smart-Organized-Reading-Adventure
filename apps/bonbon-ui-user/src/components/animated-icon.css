@@ -1,0 +1,16 @@
+.app-animated-icon{display:inline-flex;align-items:center;justify-content:center;flex:none;line-height:0;color:var(--app-icon-color,currentColor);vertical-align:middle;contain:layout style}
+.app-animated-icon > span{display:inline-flex;align-items:center;justify-content:center}
+.reader-tab:active .app-animated-icon,.reader-rail-item:active .app-animated-icon,.tb-nav-toggle:active .app-animated-icon{transform:scale(.92)}
+.reader-tab:focus-visible .app-animated-icon,.reader-rail-item:focus-visible .app-animated-icon,.tb-nav-toggle:focus-visible .app-animated-icon{filter:drop-shadow(0 0 3px currentColor)}
+.reader-tab .app-animated-icon,.reader-rail-item .app-animated-icon,.tb-nav-toggle .app-animated-icon{transition:transform .2s ease,filter .2s ease}
+@media(hover:hover){.reader-tab:hover .app-animated-icon,.reader-rail-item:hover .app-animated-icon,.tb-nav-toggle:hover .app-animated-icon{transform:translateY(-1px)}}
+@media(hover:hover){.tb-button-secondary:hover .app-animated-icon,.quest-rank-actions button:hover .app-animated-icon,.reader-account-button:hover .app-animated-icon{transform:translateY(-1px)}}
+.tb-button-secondary:focus-visible .app-animated-icon,.quest-rank-actions button:focus-visible .app-animated-icon,.reader-account-button:focus-visible .app-animated-icon{filter:drop-shadow(0 0 3px currentColor)}
+.tb-button-secondary:active .app-animated-icon,.quest-rank-actions button:active .app-animated-icon,.reader-account-button:active .app-animated-icon{transform:scale(.92)}
+.tb-button-secondary .app-animated-icon,.quest-rank-actions button .app-animated-icon,.reader-account-button .app-animated-icon{transition:transform .2s ease,filter .2s ease}
+:is(.tb-button-primary,.tb-button-secondary,.reader-account-button,.reader-stat-rank) > svg:not([class*="rotate-"]){transition:transform .22s ease}
+@media(hover:hover){:is(.tb-button-primary,.tb-button-secondary,.reader-account-button,.reader-stat-rank):hover > svg:not([class*="rotate-"]){transform:translateY(-1px)}}
+:is(.tb-button-primary,.tb-button-secondary,.reader-account-button,.reader-stat-rank):active > svg:not([class*="rotate-"]){transform:scale(.9)}
+.app-animated-icon.is-loading > span{animation:app-icon-turn 1s linear infinite}
+@keyframes app-icon-turn{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.app-animated-icon.is-loading > span{animation:none}.reader-tab .app-animated-icon,.reader-rail-item .app-animated-icon,.tb-nav-toggle .app-animated-icon,.tb-button-secondary .app-animated-icon,.quest-rank-actions button .app-animated-icon,.reader-account-button .app-animated-icon,:is(.tb-button-primary,.tb-button-secondary,.reader-account-button,.reader-stat-rank) > svg:not([class*="rotate-"]){transition:none!important;transform:none!important}}

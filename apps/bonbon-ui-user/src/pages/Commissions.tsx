@@ -5,6 +5,7 @@ import { CommissionCard } from '../components/CommissionCard';
 import { GuestPrompt } from '../components/GuestPrompt';
 import { ReaderAtmosphere } from '../components/ReaderAtmosphere';
 import { RewardsGallery } from './RewardsGallery';
+import { AnimatedIcon } from '../components/AnimatedIcon';
 import './quest-board.css';
 
 export function Commissions() {
@@ -32,7 +33,7 @@ export function Commissions() {
               <h2 className="quest-rank-name">{loading && !hasProgress ? 'Loading rank…' : rank}</h2>
             </div>
           </div>
-          <div className="quest-rank-actions"><span>{coins.toLocaleString()} reading points</span><button type="button" onClick={() => setRewardsOpen(true)} aria-haspopup="dialog"><GiftIcon size={17} aria-hidden="true" /> View Rewards</button></div>
+          <div className="quest-rank-actions"><span>{coins.toLocaleString()} reading points</span><button type="button" onClick={() => setRewardsOpen(true)} aria-haspopup="dialog"><AnimatedIcon name="gift" size={17} fallback={GiftIcon} /> View Rewards</button></div>
           {hasProgress && <>
             <div className="quest-rank-meter" role="progressbar" aria-label="Reader rank progress"
               aria-valuemin={0} aria-valuemax={nextThreshold || 100} aria-valuenow={nextThreshold ? meterValue : 100}
