@@ -118,6 +118,19 @@ button { font: inherit; }
 .rfid-pulse { animation: rfid-pulse 2.6s ease-in-out infinite; }
 @keyframes rfid-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(168,61,18,.05); transform: scale(1); } 50% { box-shadow: 0 0 0 18px rgba(168,61,18,.06); transform: scale(1.025); } }
 .analytics-panel { animation: insights-in .24s ease-out; }
+.bon-suggestions { scrollbar-width: none; }
+.bon-suggestions::-webkit-scrollbar { display: none; }
+.bon-suggestions button:focus-visible { outline: 2px solid #a83d12; outline-offset: -2px; }
+@media (max-width: 640px) {
+  .assistive-wrap .analytics-panel.assistive-panel {
+    position: fixed; inset: var(--bon-top, 0px) 0 auto 0;
+    width: 100vw; height: var(--bon-vh, 100dvh); max-height: none;
+    border-radius: 0; transform: none; margin: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .analytics-panel textarea { font-size: 16px; }
+  .analytics-panel button { min-height: 40px; }
+}
 .insights-avatar { position: relative; overflow: hidden; box-shadow: 0 7px 18px rgba(245,200,34,.22); }
 .insights-avatar img { position: absolute; bottom: -2px; height: 76px; width: 55px; max-width: none; object-fit: contain; object-position: top; }
 .insights-message-avatar { overflow: hidden; }
