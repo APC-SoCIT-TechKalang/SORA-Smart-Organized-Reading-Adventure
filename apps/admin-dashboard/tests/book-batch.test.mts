@@ -15,6 +15,7 @@ test("quantity expands into separately registered physical copies", () => {
   assert.equal(row.quantity, 3);
   assert.equal(expandBookQuantities([row]).length, 3);
   assert.equal(normalizeBookIsbn("978-1-64651-654-4"), "9781646516544");
+  assert.equal(normalizeBookIsbn("0-306-40615-2"), "9780306406157");
   const invalid = parseBookBatch("isbn,title,author,genre,age_rating,quantity,shelf\n9781646516544,Blue Lock,Muneyuki Kaneshiro,Sports,13,many,Shelf A2")[0];
   assert.match(bulkRowError(invalid), /Quantity/);
 });
@@ -39,4 +40,10 @@ test("invalid ISBN and missing required fields stop a batch", () => {
   const row = parseBookBatch("isbn,title,author,genre,age_rating,shelf\n9781646516544,,Muneyuki Kaneshiro,Sports,13,Shelf A2")[0];
   assert.equal(bulkRowError(row), "Title is required.");
   assert.throws(() => parseBookBatch("title,author\nBook,Writer"), /ISBN column/);
+});
+
+test("uncertain imported metadata needs a librarian review before registration", () => {
+  const row = parseBookBatch("isbn,title,author,genre,book_type,age_rating,shelf\n9781646516544,Blue Lock,Muneyuki Kaneshiro,Sports,Manga,13,Shelf A2")[0];
+  assert.match(bulkRowError({ ...row, reviewReasons: ["conflicting volume"] }), /Review conflicting volume/);
+  assert.equal(bulkRowError({ ...row, reviewReasons: ["conflicting volume"], reviewed: true }), "");
 });

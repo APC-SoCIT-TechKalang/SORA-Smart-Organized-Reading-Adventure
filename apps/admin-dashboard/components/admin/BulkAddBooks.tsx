@@ -9,14 +9,19 @@ import { normalizeAgeRating } from "../../lib/age-rating";
 import type { Shelf } from "./dashboard-data";
 import { AgeRatingSelect } from "./AgeRatingSelect";
 import { printBookLabels, type BookLabel } from "./BookBarcodeLabels";
+import { LookupActivity } from "./LookupActivity";
 import { bookImportTemplate, bulkRowError, catalogGenreSummary, cleanBookGenres, emptyBulkRow, expandBookQuantities, fillRepeatedBooks, normalizeBookIsbn, parseBookBatch, validBookIsbn, type BulkBookRow } from "./book-batch";
 
 type Mode = "collection" | "new";
 type ExistingBook = { book_id:number; isbn:string; title:string; book_genre:string|null; book_type:string; age_rating:number; coverimage_url:string|null; authors:{author_firstname:string;author_lastname:string}|null };
-type LookupResponse = { existingBookId?:number|null; error?:string; metadata?:Record<string,string>; coverCandidates?:string[] };
+type LookupResponse = { existingBookId?:number|null; error?:string; metadata?:Record<string,string>; coverCandidates?:string[]; reviewFields?:string[] };
 type Props = { data:{shelves:Shelf[]}; close:()=>void; run:(action:()=>PromiseLike<{error:unknown}>,success:string)=>Promise<boolean> };
 const field = "w-full rounded-xl border border-[#e5cda9] bg-[#fffdfa] px-3 py-2.5 text-sm text-[#54341f] outline-none placeholder:text-[#b39a86] focus:border-[#d28a2e] focus:ring-2 focus:ring-[#f4d58b]/50";
 const shelfName = (name:string) => name.match(/Shelf A\d+/i)?.[0] || name;
+
+function mergeImportedMetadata(row:BulkBookRow,found:BulkBookRow):BulkBookRow {
+  return {...row,title:found.title||row.title,author:found.author||row.author,original_title:found.original_title||row.original_title,romanized_title:found.romanized_title||row.romanized_title,contributors:found.contributors||row.contributors,series_name:found.series_name||row.series_name,volume_number:found.volume_number||row.volume_number,publisher:found.publisher||row.publisher,publication_date:found.publication_date||row.publication_date,imprint:found.imprint||row.imprint,genre:found.genre||row.genre,tags:found.tags||row.tags,demographic:found.demographic||row.demographic,description:found.description||row.description,book_type:found.book_type||row.book_type,age_rating:found.age_rating||row.age_rating,cover_image_url:found.cover_image_url||row.cover_image_url,existingBookId:found.existingBookId,reviewReasons:found.reviewReasons,reviewed:false};
+}
 
 export function BulkAddBooks({ data, close, run }:Props) {
   const [mode,setMode] = useState<Mode>("new");
@@ -29,10 +34,18 @@ export function BulkAddBooks({ data, close, run }:Props) {
   const [labels,setLabels] = useState<BookLabel[]>([]);
   const [progress,setProgress] = useState("");
   const [editingIndex,setEditingIndex] = useState<number|null>(null);
+  const [visibleCount,setVisibleCount] = useState(100);
+  const [aiCleanup,setAiCleanup] = useState(true);
+  const [pendingIsbns,setPendingIsbns] = useState<string[]>([]);
+  const [completedLookups,setCompletedLookups] = useState(0);
+  const [lookupFailures,setLookupFailures] = useState<Record<string,string>>({});
+  const [bulkShelf,setBulkShelf] = useState(data.shelves[0] ? shelfName(data.shelves[0].name) : "");
   const requestIds = useRef<string[]>([]);
+  const importedLookups = useRef(new Set<string>());
   const shelves = data.shelves.map(item=>shelfName(item.name));
   const copies = rows.reduce((sum,row)=>sum+row.quantity,0);
   const invalidCount = rows.filter(row=>bulkRowError(row)).length;
+  const importRemaining = new Set(rows.filter(row=>!row.existingBookId&&validBookIsbn(row.isbn)&&!importedLookups.current.has(normalizeBookIsbn(row.isbn))).map(row=>normalizeBookIsbn(row.isbn))).size;
 
   const checkCatalog = async(next:BulkBookRow[]) => {
     const isbns=[...new Set(next.map(row=>normalizeBookIsbn(row.isbn)).filter(Boolean))];
@@ -46,31 +59,100 @@ export function BulkAddBooks({ data, close, run }:Props) {
     const known=new Map(found.map(book=>[normalizeBookIsbn(book.isbn),book]));
     setRows(fillRepeatedBooks(next.map(row=>{
       const book=known.get(normalizeBookIsbn(row.isbn));
-      return book?{...row,existingBookId:book.book_id,title:book.title,author:book.authors?`${book.authors.author_firstname} ${book.authors.author_lastname}`:row.author,genre:book.book_genre??row.genre,book_type:book.book_type,age_rating:normalizeAgeRating(book.age_rating),cover_image_url:book.coverimage_url??row.cover_image_url}:{...row,existingBookId:undefined};
+      return book?{...row,existingBookId:book.book_id,title:book.title,author:book.authors?`${book.authors.author_firstname} ${book.authors.author_lastname}`:row.author,genre:book.book_genre??row.genre,book_type:book.book_type,age_rating:normalizeAgeRating(book.age_rating),cover_image_url:book.coverimage_url??row.cover_image_url,reviewReasons:[],reviewed:true}:{...row,existingBookId:undefined};
     })));
   };
 
-  const loadText=async(text:string)=>{setError("");setBusy(true);try{await checkCatalog(parseBookBatch(text));}catch(cause){setError(cause instanceof Error?cause.message:"Could not read the import.");}finally{setBusy(false);}};
+  const loadText=async(text:string)=>{setError("");setBusy(true);try{await checkCatalog(parseBookBatch(text));setVisibleCount(100);importedLookups.current.clear();setLookupFailures({});}catch(cause){setError(cause instanceof Error?cause.message:"Could not read the import.");}finally{setBusy(false);}};
+
+  const fetchIsbn=async(isbn:string,token:string,quantity=1):Promise<BulkBookRow>=>{
+    const response=await fetch("/api/catalog/lookup",{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`},body:JSON.stringify({isbn,useAi:aiCleanup})});
+    const result=await response.json() as LookupResponse;
+    if(!response.ok)throw new Error(result.error||"No metadata was found.");
+    const meta=result.metadata||{};
+    return {...emptyBulkRow(),isbn,quantity,title:meta.title||"",author:meta.author||"",original_title:meta.original_title||"",romanized_title:meta.romanized_title||"",contributors:meta.contributors||"",series_name:meta.series_name||"",volume_number:meta.volume_number||"",publisher:meta.publisher||"",publication_date:meta.publication_date||"",imprint:meta.imprint||"",genre:cleanBookGenres(meta.genres||meta.genre||"").join(", "),tags:meta.themes||"",demographic:meta.demographic||"",description:meta.description||"",format:meta.format||"Physical",book_type:meta.book_type||"",age_rating:normalizeAgeRating(meta.age_rating),shelf_location:shelves[0]||"",cover_image_url:result.coverCandidates?.[0]||meta.cover_image_url,existingBookId:result.existingBookId??undefined,reviewReasons:result.reviewFields||[],reviewed:false};
+  };
 
   const lookup=async()=>{
-    const isbn=normalizeBookIsbn(scan);setError("");
-    if(!validBookIsbn(isbn)){setError("Scan or enter a valid ISBN-10 or ISBN-13.");return;}
-    const index=rows.findIndex(row=>normalizeBookIsbn(row.isbn)===isbn);
-    if(index>=0){setRows(current=>current.map((row,i)=>i===index?{...row,quantity:Math.min(100,row.quantity+1)}:row));setScan("");return;}
-    setBusy(true);
+    if(busy)return;
+    const entered=scan.split(/[\r\n,;]+/).map(normalizeBookIsbn).filter(Boolean);
+    setError("");
+    if(!entered.length)return;
+    if(entered.length>500){setError("Scan or paste up to 500 ISBNs at a time.");return;}
+    const invalid=entered.find(isbn=>!validBookIsbn(isbn));
+    if(invalid){setError(`Invalid ISBN: ${invalid}. Check its digits and checksum.`);return;}
+    const counts=new Map<string,number>();
+    for(const isbn of entered)counts.set(isbn,(counts.get(isbn)||0)+1);
+    for(const [isbn,count] of counts){
+      const queued=rows.filter(row=>normalizeBookIsbn(row.isbn)===isbn).reduce((total,row)=>total+row.quantity,0);
+      if(queued+count>100){setError(`ISBN ${isbn} would exceed 100 copies in this queue. Review or split its copy rows first.`);return;}
+    }
+    const existing=new Set(rows.map(row=>normalizeBookIsbn(row.isbn)));
+    const newIsbns=[...counts.keys()].filter(isbn=>!existing.has(isbn));
+    setRows(current=>{const updated=new Set<string>();return current.map(row=>{const isbn=normalizeBookIsbn(row.isbn);if(updated.has(isbn))return row;updated.add(isbn);return {...row,quantity:row.quantity+(counts.get(isbn)||0)};});});
+    setScan("");
+    if(!newIsbns.length)return;
+    setBusy(true);setPendingIsbns(newIsbns);setCompletedLookups(0);
     try{
       const {data:{session}}=await database().auth.getSession();
       if(!session)throw new Error("Your staff session has expired. Sign in again.");
-      const response=await fetch("/api/catalog/lookup",{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${session.access_token}`},body:JSON.stringify({isbn,useAi:true})});
-      const result=await response.json() as LookupResponse;
-      if(!response.ok)throw new Error(result.error||"No metadata was found.");
-      const meta=result.metadata||{};
-      const next:BulkBookRow={...emptyBulkRow(),isbn,title:meta.title||"",author:meta.author||"",original_title:meta.original_title||"",romanized_title:meta.romanized_title||"",contributors:meta.contributors||"",series_name:meta.series_name||"",volume_number:meta.volume_number||"",publisher:meta.publisher||"",publication_date:meta.publication_date||"",imprint:meta.imprint||"",genre:cleanBookGenres(meta.genres||meta.genre||"").join(", "),tags:meta.themes||"",demographic:meta.demographic||"",description:meta.description||"",format:meta.format||"Physical",book_type:meta.book_type||"Manga",age_rating:normalizeAgeRating(meta.age_rating),shelf_location:shelves[0]||"",cover_image_url:result.coverCandidates?.[0]||meta.cover_image_url,existingBookId:result.existingBookId??undefined};
-      setRows(current=>fillRepeatedBooks([...current,next]));setScan("");
-    }catch(cause){setRows(current=>[...current,{...emptyBulkRow(),isbn,shelf_location:shelves[0]||""}]);setScan("");setError(`${cause instanceof Error?cause.message:"Lookup failed"} The ISBN was added for review.`);}finally{setBusy(false);}
+      let cursor=0;
+      await Promise.all(Array.from({length:Math.min(3,newIsbns.length)},async()=>{
+        while(cursor<newIsbns.length){
+          const isbn=newIsbns[cursor++];
+          try{
+            const row=await fetchIsbn(isbn,session.access_token,Math.min(100,counts.get(isbn)||1));
+            setRows(current=>fillRepeatedBooks([...current,row]));
+            setLookupFailures(current=>{const next={...current};delete next[isbn];return next;});
+          }catch(cause){
+            const message=cause instanceof Error?cause.message:"Lookup failed";
+            setRows(current=>[...current,{...emptyBulkRow(),isbn,quantity:Math.min(100,counts.get(isbn)||1),shelf_location:shelves[0]||""}]);
+            setLookupFailures(current=>({...current,[isbn]:message}));
+          }finally{setCompletedLookups(current=>current+1);setPendingIsbns(current=>current.filter(value=>value!==isbn));}
+        }
+      }));
+    }catch(cause){setError(cause instanceof Error?cause.message:"Could not start the ISBN lookup.");}
+    finally{setBusy(false);setPendingIsbns([]);}
   };
 
-  const edit=(index:number,key:keyof BulkBookRow,value:string|number)=>setRows(current=>current.map((row,i)=>i===index?{...updateCatalogIdentity(row,key,value),...(key==="isbn"?{existingBookId:undefined}:{})}:row));
+  const retryLookup=async(isbn:string)=>{
+    if(busy)return;
+    setBusy(true);setPendingIsbns([isbn]);setCompletedLookups(0);
+    try{
+      const {data:{session}}=await database().auth.getSession();
+      if(!session)throw new Error("Your staff session has expired. Sign in again.");
+      const row=await fetchIsbn(isbn,session.access_token);
+      setRows(current=>current.map(item=>normalizeBookIsbn(item.isbn)===isbn?mergeImportedMetadata(item,row):item));
+      setLookupFailures(current=>{const next={...current};delete next[isbn];return next;});
+    }catch(cause){setLookupFailures(current=>({...current,[isbn]:cause instanceof Error?cause.message:"Lookup failed"}));setRows(current=>current.map(item=>normalizeBookIsbn(item.isbn)===isbn?{...item,reviewReasons:[...new Set([...(item.reviewReasons||[]),"metadata lookup failed"])],reviewed:false}:item));}
+    finally{setCompletedLookups(1);setPendingIsbns([]);setBusy(false);}
+  };
+
+  const enrichImported=async()=>{
+    if(busy)return;
+    const isbns=[...new Set(rows.filter(row=>!row.existingBookId&&validBookIsbn(row.isbn)).map(row=>normalizeBookIsbn(row.isbn)))].filter(isbn=>!importedLookups.current.has(isbn)).slice(0,100);
+    if(!isbns.length){setError("All valid new ISBNs in this import have been checked.");return;}
+    setError("");setBusy(true);setPendingIsbns(isbns);setCompletedLookups(0);
+    try{
+      const {data:{session}}=await database().auth.getSession();
+      if(!session)throw new Error("Your staff session has expired. Sign in again.");
+      let cursor=0;
+      await Promise.all(Array.from({length:Math.min(3,isbns.length)},async()=>{
+        while(cursor<isbns.length){
+          const isbn=isbns[cursor++];
+          try{
+            const found=await fetchIsbn(isbn,session.access_token);
+            setRows(current=>fillRepeatedBooks(current.map(row=>normalizeBookIsbn(row.isbn)===isbn?mergeImportedMetadata(row,found):row)));
+            setLookupFailures(current=>{const next={...current};delete next[isbn];return next;});
+          }catch(cause){setLookupFailures(current=>({...current,[isbn]:cause instanceof Error?cause.message:"Lookup failed"}));setRows(current=>current.map(row=>normalizeBookIsbn(row.isbn)===isbn?{...row,reviewReasons:[...new Set([...(row.reviewReasons||[]),"metadata lookup failed"])],reviewed:false}:row));}
+          finally{importedLookups.current.add(isbn);setCompletedLookups(current=>current+1);setPendingIsbns(current=>current.filter(value=>value!==isbn));}
+        }
+      }));
+    }catch(cause){setError(cause instanceof Error?cause.message:"Could not start metadata enrichment.");}
+    finally{setBusy(false);setPendingIsbns([]);}
+  };
+
+  const edit=(index:number,key:keyof BulkBookRow,value:string|number)=>setRows(current=>current.map((row,i)=>i===index?{...updateCatalogIdentity(row,key,value),...(key==="isbn"?{existingBookId:undefined,reviewed:false}:{})}:row));
   const splitCopy=(index:number)=>setRows(current=>{const source=current[index];if(!source)return current;const copy={...source,quantity:1,shelf_location:""};return source.quantity===1?[...current.slice(0,index+1),copy,...current.slice(index+1)]:current.flatMap((row,i)=>i===index?[{...row,quantity:row.quantity-1},copy]:[row]);});
 
   const submit=async()=>{
@@ -100,29 +182,35 @@ export function BulkAddBooks({ data, close, run }:Props) {
     <header className="flex items-start justify-between gap-4 border-b border-[#efd8b5] pb-4"><div><p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#b9481b]">Catalogue · Bulk registration</p><h2 id="bulk-add-title" className="mt-1 font-serif text-2xl leading-none">Bulk Add Books</h2><p className="mt-1.5 text-xs text-[#8a6e58]">Register multiple volumes in one session.</p></div><button aria-label="Close bulk registration" onClick={close} disabled={busy} className="rounded-xl p-2 text-[#54341f] hover:bg-[#f4e6d3]"><X size={18}/></button></header>
     {labels.length?<Success labels={labels} close={close}/>:<>
       <div className="mt-3 grid grid-cols-2 gap-2"><ModeButton active={mode==="collection"} onClick={()=>setMode("collection")}><Upload size={14}/>Import Existing Collection</ModeButton><ModeButton active={mode==="new"} onClick={()=>setMode("new")}><ScanLine size={14}/>Register New Books</ModeButton></div>
-      {mode==="collection"?<div className="mt-3 grid gap-3 rounded-xl border border-[#ead3b2] bg-[#fffdf8] p-3 sm:grid-cols-2"><label className="text-xs"><b>Upload CSV or TSV</b><span className="mt-1 block text-[11px] text-[#957a65]">Up to 5,000 rows. Quantity can represent copies.</span><input type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" disabled={busy} className="mt-3 block w-full text-[11px]" onChange={async event=>{const file=event.target.files?.[0];if(file)await loadText(await file.text());}}/><button type="button" onClick={downloadTemplate} className="mt-3 flex items-center gap-1 text-[11px] font-bold text-[#b9481b]"><Download size={13}/>Download template</button></label><div><label className="text-xs font-bold">Paste spreadsheet data<textarea rows={4} value={paste} onChange={event=>setPaste(event.target.value)} className={`${field} mt-1 font-mono text-[11px]`} placeholder="isbn,title,author,genre,quantity,shelf"/></label><button disabled={busy||!paste.trim()} onClick={()=>void loadText(paste)} className="mt-2 rounded-xl border border-[#d5aa6c] px-3 py-2 text-xs font-bold disabled:opacity-50">Load pasted rows</button></div></div>:<div className="mt-3"><div className="flex gap-2"><div className="relative flex-1"><ScanLine className="absolute left-3 top-1/2 -translate-y-1/2 text-[#a98569]" size={15}/><input autoFocus aria-label="Scan or enter ISBN" value={scan} onChange={event=>setScan(event.target.value)} onKeyDown={event=>{if(event.key==="Enter")void lookup();}} className={`${field} pl-9`} placeholder="Scan or Enter ISBN"/></div><button disabled={busy||!scan.trim()} onClick={()=>void lookup()} className="shrink-0 rounded-xl bg-[#b63f12] px-4 text-sm font-bold text-white shadow-sm disabled:opacity-50"><Plus className="mr-1 inline" size={15}/>Add to queue</button></div><p className="mt-2 text-[11px] text-[#8a6e58]">Continuous scanning enabled · Open a queued book to review the complete catalog record.</p></div>}
+      {mode==="collection"?<div className="mt-3 grid gap-3 rounded-xl border border-[#ead3b2] bg-[#fffdf8] p-3 sm:grid-cols-2"><label className="text-xs"><b>Upload CSV or TSV</b><span className="mt-1 block text-[11px] text-[#957a65]">Up to 5,000 rows. Quantity can represent copies.</span><input type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" disabled={busy} className="mt-3 block w-full text-[11px]" onChange={async event=>{const file=event.target.files?.[0];if(file)await loadText(await file.text());}}/><button type="button" onClick={downloadTemplate} className="mt-3 flex items-center gap-1 text-[11px] font-bold text-[#b9481b]"><Download size={13}/>Download template</button></label><div><label className="text-xs font-bold">Paste spreadsheet data<textarea rows={4} value={paste} onChange={event=>setPaste(event.target.value)} className={`${field} mt-1 font-mono text-[11px]`} placeholder="isbn,title,author,genre,quantity,shelf"/></label><button disabled={busy||!paste.trim()} onClick={()=>void loadText(paste)} className="mt-2 rounded-xl border border-[#d5aa6c] px-3 py-2 text-xs font-bold disabled:opacity-50">Load pasted rows</button></div></div>:<div className="mt-3"><div className="flex items-start gap-2"><div className="relative flex-1"><ScanLine className="absolute left-3 top-3 text-[#a98569]" size={15}/><textarea autoFocus aria-label="Scan, enter, or paste ISBNs" value={scan} rows={2} disabled={busy} onChange={event=>setScan(event.target.value)} onKeyDown={event=>{if(event.key==="Enter"&&!event.shiftKey){event.preventDefault();void lookup();}}} className={`${field} resize-y pl-9`} placeholder="Scan an ISBN or paste multiple ISBNs, one per line or comma-separated"/></div><button disabled={busy||!scan.trim()} onClick={()=>void lookup()} className="min-h-11 shrink-0 rounded-xl bg-[#b63f12] px-3 text-xs font-bold text-white shadow-sm disabled:opacity-50 sm:px-4"><Plus className="mr-1 inline" size={15}/>Add to queue</button></div><p className="mt-1.5 text-[11px] text-[#8a6e58]">Press Enter to scan continuously. Use Shift+Enter for a new line, or paste up to 500 ISBNs.</p></div>}
+      {mode==="collection"&&rows.length>0&&<div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#ead3b2] bg-[#fff7e9] p-3 text-[11px] text-[#795a42]"><span>{importRemaining} new ISBN{importRemaining===1?"":"s"} not yet checked against metadata sources.</span><button type="button" disabled={busy||!importRemaining} onClick={()=>void enrichImported()} className="rounded-lg border border-[#c98a45] px-3 py-2 font-bold text-[#8a481d] disabled:opacity-50">Look up next 100</button></div>}
+      <label className="mt-3 flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#6f513b]"><input type="checkbox" checked={aiCleanup} disabled={busy} onChange={event=>setAiCleanup(event.target.checked)} className="h-4 w-4 accent-[#a83d12]"/>AI metadata cleanup <span className="font-normal text-[#927864]">GPT-6 Luna when source details need help</span></label>
+      {busy&&pendingIsbns.length>0&&<LookupActivity completed={completedLookups} total={completedLookups+pendingIsbns.length} ai={aiCleanup}/>}
+      {rows.length>1&&<div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-[#ead3b2] bg-[#fffdf8] p-2.5 text-xs"><label htmlFor="bulk-shelf" className="font-bold">Assign shelf to all</label><select id="bulk-shelf" value={bulkShelf} onChange={event=>setBulkShelf(event.target.value)} className="rounded-lg border border-[#d5aa6c] bg-white px-2 py-2"><option value="">Choose shelf</option>{shelves.map(shelf=><option key={shelf}>{shelf}</option>)}</select><button type="button" disabled={busy||!bulkShelf} onClick={()=>setRows(current=>current.map(row=>({...row,shelf_location:bulkShelf})))} className="rounded-lg border border-[#d5aa6c] px-3 py-2 font-bold text-[#8a481d] disabled:opacity-50">Apply to all</button></div>}
       <div className="mt-3 grid grid-cols-3 border-b border-[#ead3b2] pb-3 text-xs"><Stat value={copies} label="Total copies"/><Stat value={rows.length-invalidCount} label="Ready" tone="text-[#16855b]"/><Stat value={invalidCount} label="Needs review" tone="text-[#c45118]"/></div>
-      <div>{rows.length===0?<div className="border-b border-[#ead3b2] py-10 text-center text-xs text-[#9b8069]">{mode==="collection"?"Upload or paste a spreadsheet to preview the collection.":"Scan the first ISBN to start the registration queue."}</div>:rows.map((row,index)=><QueueCard key={`${row.isbn}-${index}`} row={row} index={index} shelves={shelves} showError={showErrors} expanded={editingIndex===index} toggle={()=>setEditingIndex(current=>current===index?null:index)} edit={edit} remove={()=>{setRows(current=>current.filter((_,i)=>i!==index));setEditingIndex(null);}} split={()=>splitCopy(index)}/>)}</div>
-      <footer className="sticky bottom-0 mt-3 flex items-center justify-between gap-3 border-t border-[#ead3b2] bg-[#fffaf1] pt-3"><p className="text-[11px] text-[#745944]">{invalidCount?`${invalidCount} ${invalidCount===1?"item requires":"items require"} review before registration.`:"Ready to register. Each copy gets a unique barcode."}</p><button disabled={busy||!rows.length} onClick={()=>void submit()} className="shrink-0 rounded-xl bg-[#b63f12] px-4 py-3 text-xs font-bold text-white shadow-sm disabled:opacity-50">{busy?<><LoaderCircle className="mr-2 inline animate-spin" size={15}/>{progress||"Checking..."}</>:"Review & register"}</button></footer>
+      <div className="max-h-[48dvh] overflow-y-auto overscroll-contain">{rows.length===0&&!pendingIsbns.length?<div className="border-b border-[#ead3b2] py-10 text-center text-xs text-[#9b8069]">{mode==="collection"?"Upload or paste a spreadsheet to preview the collection.":"Scan the first ISBN to start the registration queue."}</div>:<>{rows.slice(0,visibleCount).map((row,index)=><QueueCard key={`${row.isbn}-${index}`} row={row} index={index} shelves={shelves} showError={showErrors} expanded={editingIndex===index} toggle={()=>setEditingIndex(current=>current===index?null:index)} edit={edit} remove={()=>{setRows(current=>current.filter((_,i)=>i!==index));setEditingIndex(null);}} split={()=>splitCopy(index)} lookupError={lookupFailures[normalizeBookIsbn(row.isbn)]} retry={()=>void retryLookup(normalizeBookIsbn(row.isbn))} confirmReview={()=>setRows(current=>current.map((item,i)=>i===index?{...item,reviewed:true}:item))}/>)}{rows.length>visibleCount&&<button type="button" onClick={()=>setVisibleCount(current=>current+100)} className="w-full border-b border-[#ead3b2] py-3 text-xs font-bold text-[#9f3713]">Show next 100 · {rows.length-visibleCount} remaining</button>}{pendingIsbns.map(isbn=><p key={isbn} className="flex items-center gap-2 border-b border-[#ead3b2] py-3 text-xs text-[#795a42]"><LoaderCircle size={14} className="motion-safe:animate-spin"/>Processing ISBN {isbn}</p>)}</>}</div>
+      <footer className="sticky bottom-0 mt-3 flex flex-col gap-2 border-t border-[#ead3b2] bg-[#fffaf1] pt-3 sm:flex-row sm:items-center sm:justify-between"><p className="text-[11px] text-[#745944]">{invalidCount?`${invalidCount} ${invalidCount===1?"item requires":"items require"} review before registration.`:"Ready to register. Each copy gets a unique barcode."}</p><button disabled={busy||!rows.length} onClick={()=>void submit()} className="rounded-xl bg-[#b63f12] px-4 py-3 text-xs font-bold text-white shadow-sm disabled:opacity-50 sm:shrink-0">{busy?<><LoaderCircle className="mr-2 inline animate-spin" size={15}/>{progress||"Checking..."}</>:"Review & register"}</button></footer>
     </>}{error&&<p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
   </section></div>, document.body);
 }
 
-function ModeButton({active,onClick,children}:{active:boolean;onClick:()=>void;children:ReactNode}){return <button onClick={onClick} className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs ${active?"border-[#c55a22] bg-[#fff1dc] font-bold text-[#9f3713] shadow-sm":"border-[#dfc39c] bg-[#fffdf8] text-[#6f513b]"}`}>{children}</button>}
+function ModeButton({active,onClick,children}:{active:boolean;onClick:()=>void;children:ReactNode}){return <button type="button" onClick={onClick} className={`flex items-center justify-center gap-2 rounded-xl border px-3 py-2.5 text-xs ${active?"border-[#c55a22] bg-[#fff1dc] font-bold text-[#9f3713] shadow-sm":"border-[#dfc39c] bg-[#fffdf8] text-[#6f513b]"}`}>{children}</button>}
 function Stat({value,label,tone=""}:{value:number;label:string;tone?:string}){return <div><span className="block text-[11px] text-[#7c6049]">{label}</span><b className={`mt-1 block text-base font-semibold ${tone}`}>{value}</b></div>}
 function Success({labels,close}:{labels:BookLabel[];close:()=>void}){return <div className="mt-4 space-y-3"><div className="rounded-xl border border-[#a7cfb8] bg-[#eef9f2] p-3"><h3 className="font-serif text-lg font-bold text-[#39624b]">Registration complete</h3><p className="mt-1 text-xs text-[#627466]">Saved {labels.length} physical copies. Each copy has its own unique barcode.</p></div><div className="max-h-64 overflow-y-auto rounded-xl border border-[#ead3b2] bg-[#fffdf8] p-3 text-xs">{labels.map(label=><p key={label.copy_id} className="border-b border-[#f0dfc7] py-2 last:border-0"><b>{label.title}</b> · Copy {label.copy_number} · {label.barcode}</p>)}</div><div className="flex gap-2"><button onClick={()=>printBookLabels(labels)} className="flex items-center gap-2 rounded-xl bg-[#b63f12] px-4 py-3 text-xs font-bold text-white"><Printer size={15}/>Print all copy barcodes</button><button onClick={close} className="rounded-xl border border-[#d5aa6c] bg-white px-4 py-3 text-xs font-bold">Done</button></div></div>}
 
-function QueueCard({row,index,shelves,showError,expanded,toggle,edit,remove,split}:{row:BulkBookRow;index:number;shelves:string[];showError:boolean;expanded:boolean;toggle:()=>void;edit:(index:number,key:keyof BulkBookRow,value:string|number)=>void;remove:()=>void;split:()=>void}){
+function QueueCard({row,index,shelves,showError,expanded,toggle,edit,remove,split,lookupError,retry,confirmReview}:{row:BulkBookRow;index:number;shelves:string[];showError:boolean;expanded:boolean;toggle:()=>void;edit:(index:number,key:keyof BulkBookRow,value:string|number)=>void;remove:()=>void;split:()=>void;lookupError?:string;retry:()=>void;confirmReview:()=>void}){
   const issue=bulkRowError(row);
   const catalogLocked=!!row.existingBookId;
   return <article className={`border-b border-[#ead3b2] py-3 ${showError&&issue?"bg-[#fff1ec]":""}`}>
     <div className="flex items-center gap-3">
-      <div className="flex h-14 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md border border-[#ead3b2] bg-[#f8ead8]">{row.cover_image_url?<img src={row.cover_image_url} alt="" className="h-full w-full object-cover"/>:<BookOpen size={15} className="text-[#a66b3e]"/>}</div>
-      <div className="min-w-0 flex-1"><p className="truncate text-xs font-bold text-[#54341f]">{row.title||"Unknown ISBN"}</p><p className="mt-1 truncate text-[10px] text-[#856a55]">{row.author||"Metadata unavailable"}</p><p className={`mt-1 text-[10px] ${issue?"text-[#c45118]":"text-[#16855b]"}`}>{issue?"Needs review":"✓ Ready to register"}</p></div>
+      <div className="relative flex h-14 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md border border-[#ead3b2] bg-[#f8ead8]"><BookOpen size={15} className="text-[#a66b3e]"/>{row.cover_image_url&&<img src={row.cover_image_url} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" onError={event=>{event.currentTarget.style.display="none";}}/>}</div>
+      <div className="min-w-0 flex-1"><p className="line-clamp-2 text-xs font-bold text-[#54341f]" title={row.title||row.isbn}>{row.title||`ISBN ${row.isbn}`}</p><p className="mt-1 line-clamp-2 text-[10px] text-[#856a55]">{row.author||"Metadata unavailable"}</p><p className={`mt-1 text-[10px] ${issue?"text-[#c45118]":"text-[#16855b]"}`}>{lookupError?"Lookup failed · Needs review":issue?"Needs review":"✓ Ready to register"}</p></div>
       <div className="grid grid-cols-2 gap-4 text-center text-[10px]"><div><span className="block text-[#856a55]">Copies</span><b className="mt-1 block text-xs">{row.quantity}</b></div><div><span className="block text-[#856a55]">Shelf</span><b className="mt-1 block text-xs font-normal">{row.shelf_location||"Unassigned"}</b></div></div>
       <button aria-label={`Edit ${row.title||"item"}`} onClick={toggle} className="rounded-xl p-2 text-[#87583a] hover:bg-[#f4e6d3]"><Pencil size={14}/></button>
     </div>
+    {lookupError&&<div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-[#fff0e8] px-3 py-2 text-[11px] text-[#9a3515]"><span>{lookupError}</span><button type="button" onClick={retry} className="shrink-0 rounded-lg border border-[#cb8c68] px-2 py-1 font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#a83d12]">Retry</button></div>}
     {expanded&&<div className="mt-3 rounded-2xl border border-[#e5cda9] bg-[#fffdf8] p-4 shadow-sm">
+      {row.reviewReasons?.length&&!row.reviewed?<div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#e8bd95] bg-[#fff3e8] p-3 text-xs"><span>Check {row.reviewReasons.join(", ")} against the printed book.</span><button type="button" onClick={confirmReview} className="rounded-lg bg-[#a83d12] px-3 py-2 font-bold text-white">Mark reviewed</button></div>:null}
       <p className="mb-3 font-serif text-base text-[#65432d]">Catalog details</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <Input label="ISBN" value={row.isbn} onChange={value=>edit(index,"isbn",value)}/><Input label="Title *" value={row.title} disabled={catalogLocked} onChange={value=>edit(index,"title",value)}/>
@@ -132,7 +220,7 @@ function QueueCard({row,index,shelves,showError,expanded,toggle,edit,remove,spli
         <Input label="Publication date" value={row.publication_date} disabled={catalogLocked} placeholder="YYYY-MM-DD or year" onChange={value=>edit(index,"publication_date",value)}/><Input label="Imprint" value={row.imprint} disabled={catalogLocked} onChange={value=>edit(index,"imprint",value)}/>
         <Input label="Contributors" value={row.contributors} disabled={catalogLocked} placeholder="Illustrator, translator, editor" onChange={value=>edit(index,"contributors",value)}/><Input label="Genres *" value={row.genre} disabled={catalogLocked} placeholder="Adventure, Fantasy" onChange={value=>edit(index,"genre",value)}/>
         <Input label="Themes" value={row.tags} disabled={catalogLocked} placeholder="Friendship, found family" onChange={value=>edit(index,"tags",value)}/><Input label="Demographic" value={row.demographic} disabled={catalogLocked} placeholder="e.g. Shonen" onChange={value=>edit(index,"demographic",value)}/>
-        <label className="text-[10px] font-bold uppercase tracking-[.12em] text-[#765640]">Age rating *<AgeRatingSelect value={row.age_rating} disabled={catalogLocked} onChange={value=>edit(index,"age_rating",value)} className={`${field} mt-1 disabled:bg-[#f3eadf] disabled:text-[#9d8877]`} required/></label><label className="text-[10px] font-bold uppercase tracking-[.12em] text-[#765640]">Book type<select value={row.book_type} disabled={catalogLocked} onChange={event=>edit(index,"book_type",event.target.value)} className={`${field} mt-1`}><option>Manga</option><option>Light Novel</option><option>Adult Manga</option></select></label>
+        <label className="text-[10px] font-bold uppercase tracking-[.12em] text-[#765640]">Age rating *<AgeRatingSelect value={row.age_rating} disabled={catalogLocked} onChange={value=>edit(index,"age_rating",value)} className={`${field} mt-1 disabled:bg-[#f3eadf] disabled:text-[#9d8877]`} required/></label><label className="text-[10px] font-bold uppercase tracking-[.12em] text-[#765640]">Book type<select value={row.book_type} disabled={catalogLocked} onChange={event=>edit(index,"book_type",event.target.value)} className={`${field} mt-1`}><option value="">Select book type</option><option>Manga</option><option>Light Novel</option><option>Adult Manga</option></select></label>
         <label className="text-[10px] font-bold uppercase tracking-[.12em] text-[#765640]">Format<select value={row.format} disabled={catalogLocked} onChange={event=>edit(index,"format",event.target.value)} className={`${field} mt-1`}><option>Physical</option></select></label><Input label="Cover image URL" value={row.cover_image_url||""} disabled={catalogLocked} onChange={value=>edit(index,"cover_image_url",value)}/>
       </div>
       <Textarea label="Synopsis" value={row.description} disabled={catalogLocked} placeholder="Description shown on the book detail screen..." onChange={value=>edit(index,"description",value)}/>

@@ -178,6 +178,7 @@ export function resolveEditionIdentity(primary: BookMetadata, exactMatches: Book
     result.title = officialEdition?.title || (volume ? `${englishSeries} ${volume}` : englishSeries);
     result.series = englishSeries;
   }
+  if (englishSeries && result.series && titleMatches(result.series, [englishSeries])) result.series = englishSeries;
   return { metadata: result, volumeConflict, usedEnglishFallback: result.title !== primary.title };
 }
 
@@ -354,9 +355,9 @@ export function jikanAdapter(info: RecordValue, base: BookMetadata): BookMetadat
   result.originalTitle = String(info.title_japanese ?? "");
   result.romanizedTitle = String(info.title ?? "");
   result.series = String(info.title_english ?? "");
-  result.authors = authors.map(author => String(author.name ?? "")).filter(Boolean);
+  result.authors = authors.map(author => String(author.name ?? "").trim().replace(/^([^,]+),\s*([^,]+)$/, "$2 $1")).filter(Boolean);
   result.contributors = authors.map(author => {
-    const name = String(author.name ?? "");
+    const name = String(author.name ?? "").trim().replace(/^([^,]+),\s*([^,]+)$/, "$2 $1");
     const role = String(author.type ?? "Creator");
     return name ? `${name} (${role})` : "";
   }).filter(Boolean);
@@ -407,8 +408,9 @@ export function mergeMangaEnrichment(primary: BookMetadata, ...matches: BookMeta
     // author slot. A title-matched manga source can suggest the creator while
     // retaining those edition credits for librarian review.
     const editionCredits = result.authors.filter(name => /\b(translat(?:or|ed by)|editor|letterer|typesetter)\b/i.test(name));
-    if ((!result.authors.length || editionCredits.length === result.authors.length) && match.authors.length) {
-      result.authors = cleanLabels(match.authors);
+    if ((!result.authors.length || editionCredits.length === result.authors.length || result.authors.every(hasJapaneseCharacters)) && match.authors.some(name => !hasJapaneseCharacters(name))) {
+      const matchedCreators = match.authors.filter(name => !hasJapaneseCharacters(name));
+      result.authors = cleanLabels(matchedCreators);
       result.contributors = cleanLabels([...result.contributors, ...editionCredits]);
     }
     result.originalTitle ||= match.originalTitle;

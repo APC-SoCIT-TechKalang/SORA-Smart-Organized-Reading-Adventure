@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { catalogFailure, completeIsbn13, emptyBookMetadata, googleAdapter, isbn13, mergeMangaEnrichment, normalizeIsbn, numericAgeRating, openLibraryAdapter, parseEditionTitle, professionalSynopsis, resolveEditionIdentity, suggestedAgeRating, titleMatches, validIsbn, validateCoverUrl } from '../app/api/catalog/lookup/metadata.ts';
+import { catalogFailure, completeIsbn13, emptyBookMetadata, googleAdapter, isbn13, jikanAdapter, mergeMangaEnrichment, normalizeIsbn, numericAgeRating, openLibraryAdapter, parseEditionTitle, professionalSynopsis, resolveEditionIdentity, suggestedAgeRating, titleMatches, validIsbn, validateCoverUrl } from '../app/api/catalog/lookup/metadata.ts';
 
 test('validates ISBN-13, ISBN-10, checksum failures, and scanner formatting', () => {
   assert.equal(normalizeIsbn('978-1-64651-654-4\r\n'), '9781646516544');
@@ -145,4 +145,25 @@ test('manga enrichment moves translation credits out of the creator field', () =
   const result = mergeMangaEnrichment(edition, matched);
   assert.deepEqual(result.authors, ['Tatsuki Fujimoto']);
   assert.deepEqual(result.contributors, ['Amanda Haley (Translator)', 'Sabrina Heep (Letterer)']);
+});
+
+test('matched English manga metadata can replace Japanese-script creator and series display', () => {
+  const edition = emptyBookMetadata('9781974709939');
+  edition.title = 'Demon slayer: Kimetsu no yaiba, Volume 1';
+  edition.series = 'Demon slayer: Kimetsu no yaiba';
+  edition.volume = '1';
+  edition.authors = ['吾峠呼世晴'];
+  const matched = emptyBookMetadata('9781974709939');
+  matched.series = 'Demon Slayer: Kimetsu no Yaiba';
+  matched.authors = ['Koyoharu Gotouge'];
+  const enriched = mergeMangaEnrichment(edition, matched);
+  const resolved = resolveEditionIdentity(enriched, [], matched.series);
+  assert.equal(resolved.metadata.series, 'Demon Slayer: Kimetsu no Yaiba');
+  assert.deepEqual(resolved.metadata.authors, ['Koyoharu Gotouge']);
+});
+
+test('Jikan creator credits in surname-first form become readable without translation', () => {
+  const matched = jikanAdapter({ authors: [{ name: 'Gotouge, Koyoharu', type: 'Story & Art' }] }, emptyBookMetadata('9781974709939'));
+  assert.deepEqual(matched.authors, ['Koyoharu Gotouge']);
+  assert.deepEqual(matched.contributors, ['Koyoharu Gotouge (Story & Art)']);
 });
