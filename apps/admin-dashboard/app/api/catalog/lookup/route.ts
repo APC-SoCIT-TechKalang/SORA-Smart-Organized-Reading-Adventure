@@ -491,6 +491,7 @@ async function gemini(
 async function openRouter(
   metadata: FormMetadata,
   choices: { titles: string[]; authors: string[]; series: string[] },
+  bypassCache = false,
 ): Promise<GeminiEnrichment | null> {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) return null;
@@ -517,7 +518,7 @@ async function openRouter(
   };
   const cacheKey = JSON.stringify(evidence);
   const cached = enrichmentCache.get(cacheKey);
-  if (cached && cached.expires > Date.now()) return cached.value;
+  if (!bypassCache && cached && cached.expires > Date.now()) return cached.value;
   const prompt = `Organize library metadata from this ISBN evidence. For display_title, display_author, and display_series, copy an exact value from the corresponding verified_display_choices list or leave it empty. Prefer the official English edition title and established romanized creator when a matching source supplies them. Never translate a name or invent a title. Never change ISBN, volume, publisher, publication data, or cover. Suggest only supported classification fields. Rewrite a supplied description using its facts; if absent, describe only a verified premise. Do not invent characters, events, outcomes, or plot details. Leave unsupported fields empty. Genres and themes must be short labels. Return JSON only with exactly the schema fields. demographic: Shonen, Shojo, Seinen, Josei, Children, Young Adult, Adult, General, or empty. Evidence:\n${JSON.stringify(evidence)}`;
   const headers = {
     "Content-Type": "application/json",
@@ -554,7 +555,7 @@ async function openRouter(
     model,
     messages: [{ role: "user", content: prompt }],
     temperature: 0.1,
-    max_tokens: 400,
+    max_tokens: 700,
     ...(model.startsWith("deepseek/")
       ? { reasoning: { enabled: false } }
       : {}),
@@ -568,7 +569,7 @@ async function openRouter(
     method: "POST",
     headers,
     body: JSON.stringify(requestBody),
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(20000),
   });
   // Retry with a JSON-only prompt when the selected provider lacks tool calls.
   if (!response.ok && [400, 404, 422].includes(response.status)) {
@@ -579,13 +580,13 @@ async function openRouter(
         model,
         messages: [{ role: "user", content: prompt }],
         temperature: 0.1,
-        max_tokens: 400,
+        max_tokens: 700,
         ...(model.startsWith("deepseek/")
           ? { reasoning: { enabled: false } }
           : {}),
         response_format: { type: "json_object" },
       }),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(20000),
     });
   }
   if (!response.ok) {
@@ -684,6 +685,7 @@ export async function POST(request: NextRequest) {
       action?: string;
       query?: string;
       useAi?: boolean;
+      forceAi?: boolean;
     };
     const enteredIsbn = completeIsbn13(body.isbn ?? "");
     if (!validIsbn(enteredIsbn))
@@ -894,6 +896,29 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Reuse a verified series record in the live replacement schema too.
+    // These are series-level fields only; the exact ISBN providers still own
+    // publisher, edition date, cover, and volume identity.
+    if (metadata.series_name && replacementSchema) {
+      const { data: template, error: templateError } = await replacementClient
+        .from("books")
+        .select("title,series_name,book_type,book_genre,authors(author_firstname,author_lastname)")
+        .ilike("series_name", metadata.series_name)
+        .order("book_id", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (templateError) throw templateError;
+      if (template) {
+        inheritedFrom = template.title;
+        const creator = Array.isArray(template.authors) ? template.authors[0] : template.authors;
+        const verifiedAuthor = creator ? `${creator.author_firstname ?? ""} ${creator.author_lastname ?? ""}`.trim() : "";
+        if ((!metadata.author || hasJapaneseCharacters(metadata.author)) && verifiedAuthor && !hasJapaneseCharacters(verifiedAuthor)) metadata.author = verifiedAuthor;
+        metadata.book_type = metadata.book_type === "Other" ? template.book_type || metadata.book_type : metadata.book_type;
+        metadata.genres ||= template.book_genre || "";
+        if (template.series_name && !hasJapaneseCharacters(template.series_name)) metadata.series_name = template.series_name;
+      }
+    }
+
     let aiConfidence = "";
     let aiFields: Array<keyof FormMetadata> = [];
     let aiUnavailable = false;
@@ -902,11 +927,11 @@ export async function POST(request: NextRequest) {
       authors: [...new Set([metadata.author, ...found.map(result => result.metadata!.authors.join(", ")), ...mangaEnrichments.map(result => result.metadata!.authors.join(", "))].filter(value => value && !hasJapaneseCharacters(value)))],
       series: [...new Set([metadata.series_name, ...found.map(result => result.metadata!.series), ...mangaEnrichments.map(result => result.metadata!.series)].filter(value => value && !hasJapaneseCharacters(value)))],
     };
-    const needsAiCleanup = !metadata.genres || !metadata.age_rating || (!metadata.description && Boolean(metadata.genres));
+    const needsAiCleanup = !metadata.title || !metadata.author || hasJapaneseCharacters(metadata.author) || !metadata.series_name || !metadata.genres || metadata.book_type === "Other" || !metadata.description || !metadata.age_rating;
     const needsIdentityChoice = verifiedChoices.titles.length > 1 || verifiedChoices.authors.length > 1 || verifiedChoices.series.length > 1;
-    if (metadata.title && (needsAiCleanup || needsIdentityChoice) && body.useAi === true) {
+    if ((needsAiCleanup || needsIdentityChoice || body.forceAi === true) && body.useAi === true) {
       try {
-        let enrichment = await openRouter(metadata, verifiedChoices);
+        let enrichment = await openRouter(metadata, verifiedChoices, body.forceAi === true);
         if (!enrichment && process.env.CATALOG_GEMINI_FALLBACK === "1") enrichment = await gemini(metadata);
         if (enrichment) {
           aiFields = applyAiSuggestions(metadata, enrichment, verifiedChoices);

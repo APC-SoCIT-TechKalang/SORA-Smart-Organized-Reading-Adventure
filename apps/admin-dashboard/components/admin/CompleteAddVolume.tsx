@@ -92,7 +92,6 @@ export function CompleteAddVolume({ data, close, run }: Props) {
   const [fileError, setFileError] = useState("");
   const [localPreview, setLocalPreview] = useState("");
   const [lookingUp, setLookingUp] = useState(false);
-  const [aiCleanup, setAiCleanup] = useState(true);
   const [lookupMessage, setLookupMessage] = useState("");
   const [lookupWarnings, setLookupWarnings] = useState<string[]>([]);
   const [lookupSources, setLookupSources] = useState<string[]>([]);
@@ -205,7 +204,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
     { key: "age_rating", label: "Age rating", placeholder: "Choose age rating" },
   ];
 
-  const lookupIsbn = async (useAi = aiCleanup) => {
+  const lookupIsbn = async () => {
     if (lookingUp) return;
     const lookupNumber = completeIsbn(form.isbn);
     if (!validIsbn(lookupNumber)) {
@@ -233,7 +232,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
           "Content-Type": "application/json",
           Authorization: `Bearer ${session.access_token}`,
         },
-        body: JSON.stringify({ isbn: lookupNumber, useAi }),
+        body: JSON.stringify({ isbn: lookupNumber, useAi: true }),
         signal: controller.signal,
       });
       const result = (await response.json()) as LookupResponse;
@@ -689,8 +688,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
               <button type="button" disabled={lookingUp} onClick={resetLookup} className="inline-flex items-center gap-1.5 rounded-lg border border-[#dfcfbe] px-3 py-2 text-[10px] font-bold text-[#795a42]"><RotateCcw size={13}/>Reset lookup</button>
               {aiFields.length > 0 && <button type="button" onClick={clearAiSuggestions} className="rounded-lg border border-amber-300 px-3 py-2 text-[10px] font-bold text-amber-800">Clear AI suggestions</button>}
             </div>
-            <label className="mt-3 flex cursor-pointer items-center gap-2 text-[11px] font-semibold text-[#795a42]"><input type="checkbox" checked={aiCleanup} disabled={lookingUp} onChange={event=>setAiCleanup(event.target.checked)} className="h-4 w-4 accent-[#a83d12]"/>AI metadata cleanup <span className="font-normal text-[#927864]">GPT-6 Luna when source details need help</span></label>
-            {lookingUp && <LookupActivity ai={aiCleanup} />}
+            {lookingUp && <LookupActivity />}
             {form.isbn && !validIsbn(completeIsbn(form.isbn)) && <p className="mt-2 text-[10px] font-semibold text-red-700">Invalid ISBN checksum.</p>}
             {lookupMessage && !lookupSource && (
               <p

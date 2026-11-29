@@ -27,6 +27,7 @@ export type BulkBookRow = {
   existingBookId?: number;
   reviewReasons?: string[];
   reviewed?: boolean;
+  metadataValidated?: boolean;
 };
 
 export const emptyBulkRow = (): BulkBookRow => ({
