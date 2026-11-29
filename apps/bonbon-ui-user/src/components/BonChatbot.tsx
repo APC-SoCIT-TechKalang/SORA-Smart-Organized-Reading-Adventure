@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { MessageCircleIcon, SendIcon, XIcon } from 'lucide-react';
+import { MessageCircleIcon, MoreHorizontalIcon, SendIcon, XIcon } from 'lucide-react';
 import type { BonMessage, BonWidget, SectionId } from '../types/library';
 import { useGame } from '../contexts/GameContext';
 import { updateRecommendationState, type RecommendationState } from '../lib/bon-recommendations';
 import { supabase } from '../lib/supabase';
 import { usesReplacementSchema } from '../lib/replacement-library';
 import { readBonPayload } from '../lib/bon-response';
+import { BonRichText } from './BonRichText';
 
 
 // Pixel-art BON cutout with a transparent background.
@@ -56,7 +57,11 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
   }]
   );
   const logRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [mobileHeight, setMobileHeight] = useState<number | null>(null);
+  const shouldFollow = useRef(true);
   const hoverIntentTimer = useRef<number | null>(null);
   const preferencesRef = useRef<RecommendationState>({ constraints: [], seenIds: [] });
   const lastRecommendationTitles = useRef<string[]>([]);
@@ -75,6 +80,27 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
       window.removeEventListener('keydown', onEscape);
     };
   }, [open]);
+
+  useEffect(() => {
+    if (!open || !window.visualViewport) return;
+    const viewport = window.visualViewport;
+    const update = () => setMobileHeight(viewport.height + viewport.offsetTop);
+    update();
+    viewport.addEventListener('resize', update);
+    viewport.addEventListener('scroll', update);
+    return () => {
+      viewport.removeEventListener('resize', update);
+      viewport.removeEventListener('scroll', update);
+      setMobileHeight(null);
+    };
+  }, [open]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = (event: PointerEvent) => { if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false); };
+    window.addEventListener('pointerdown', close);
+    return () => window.removeEventListener('pointerdown', close);
+  }, [menuOpen]);
 
   // Include books registered since the reader first opened the app.
   useEffect(() => {
@@ -157,10 +183,20 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
   }
 
   useEffect(() => {
-    if (logRef.current) {
-      logRef.current.scrollTop = logRef.current.scrollHeight;
-    }
-  }, [messages, open]);
+    if (logRef.current && shouldFollow.current) logRef.current.scrollTop = logRef.current.scrollHeight;
+  }, [messages, open, thinking]);
+
+  function resetConversation() {
+    preferencesRef.current = { constraints: [], seenIds: [] };
+    lastRecommendationIds.current = [];
+    lastRecommendationTitles.current = [];
+    setSuggestions(DEFAULT_SUGGESTIONS);
+    setMenuOpen(false);
+    setDraft('');
+    if (inputRef.current) inputRef.current.style.height = 'auto';
+    setMessages([{ id: `bon-hello-${crypto.randomUUID()}`, from: 'bon', text: 'Hi! Tell me what you feel like reading, or ask about your library account.' }]);
+    shouldFollow.current = true;
+  }
 
   function addBonReply(response: string, go?: SectionId, recommendations?: BonMessage['recommendations'], widgets?: BonWidget[]) {
     setMessages((current) => [
@@ -205,6 +241,7 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
     if (isRecommendation) preferencesRef.current = nextPreferences;
     setMessages((current) => [...current, { id: `u-${crypto.randomUUID()}`, from: 'user', text: trimmed }]);
     setDraft('');
+    if (inputRef.current) inputRef.current.style.height = 'auto';
     setThinking(true);
     try {
       const response = await fetch('/api/bon-chat', {
@@ -331,6 +368,7 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
           animate={{ opacity: 1, x: 0, y: 0 }}
           exit={{ opacity: 0, x: 60, y: 24 }}
           transition={{ duration: 0.32, ease: EASE }}
+          style={mobileHeight ? { '--bon-viewport-height': `${mobileHeight}px` } as CSSProperties : undefined}
           className="bon-chat-panel pointer-events-auto flex origin-bottom-right flex-col overflow-hidden border border-gold"
           role="dialog"
           aria-label="Chat with BON" aria-modal="true">
@@ -354,10 +392,17 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
                   Archive guide · online
                 </span>
               </span>
+              <div ref={menuRef} className="relative ml-auto">
+                <button type="button" aria-label="BON conversation options" aria-expanded={menuOpen} aria-haspopup="menu" onClick={() => setMenuOpen(value => !value)} className="flex h-11 w-11 items-center justify-center rounded-full text-sand focus-visible:outline focus-visible:outline-2 focus-visible:outline-sun"><MoreHorizontalIcon className="h-5 w-5" /></button>
+                {menuOpen ? <div role="menu" className="absolute right-0 top-12 z-20 w-52 rounded-xl border border-gold bg-cream p-1.5 font-body text-sm text-umber shadow-xl">
+                  <button role="menuitem" type="button" disabled={thinking || catalogRefreshing} onClick={resetConversation} className="w-full rounded-lg px-3 py-2.5 text-left hover:bg-parch/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rust disabled:opacity-50">New conversation</button>
+                  <button role="menuitem" type="button" disabled={thinking || catalogRefreshing} onClick={() => { preferencesRef.current = { constraints: [], seenIds: [] }; lastRecommendationIds.current = []; lastRecommendationTitles.current = []; setSuggestions(DEFAULT_SUGGESTIONS); setMenuOpen(false); addBonReply('Book preferences cleared. What would you like to read?'); }} className="w-full rounded-lg px-3 py-2.5 text-left hover:bg-parch/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-rust disabled:opacity-50">Reset book preferences</button>
+                </div> : null}
+              </div>
               <button
               type="button"
               onClick={() => setOpen(false)}
-              className="ml-auto flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sand/70 transition-all duration-150 ease-out hover:bg-sand/10 hover:text-sun"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sand/70 transition-all duration-150 ease-out hover:bg-sand/10 hover:text-sun"
               aria-label="Close chat with BON">
               
                 <XIcon aria-hidden="true" className="h-5 w-5" />
@@ -366,6 +411,7 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
 
             <div
             ref={logRef}
+            onScroll={(event) => { const element = event.currentTarget; shouldFollow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80; }}
             className="bon-chat-log tb-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4">
             
               <div className="flex shrink-0 items-center gap-2 pb-1">
@@ -378,21 +424,22 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
 
               {messages.map((message) =>
             <div key={message.id} className={`flex shrink-0 flex-col gap-2 ${message.from === 'user' ? 'items-end' : 'items-start'}`}>
-            <p
+            <div
               className={`w-fit max-w-[86%] shrink-0 px-3.5 py-2.5 font-body text-[13px] font-600 leading-relaxed shadow-sm sm:text-sm ${
               message.from === 'bon' ?
               'tb-cut-sm rounded-2xl rounded-tl-sm border border-gold/45 bg-parch/40 text-umber' :
               'ml-auto rounded-2xl rounded-br-sm border border-gold bg-rust text-sand'}`
               }>
               
-                  {message.text}
-                </p>
+                  <BonRichText text={message.text} />
+                </div>
                 {message.recommendations?.length ? <div className="grid w-full gap-2" aria-label="BON book recommendations">
                   {message.recommendations.map((recommendation) => {
                     const volume = volumes.find((item) => item.id === recommendation.volumeId);
                     if (!volume) return null;
                     return <button key={volume.id} type="button" onClick={() => {
                       setSection('catalog');
+                      setOpen(false);
                       window.setTimeout(() => window.dispatchEvent(new CustomEvent('tankobonbon:open-volume', { detail: { volumeId: volume.id } })), 350);
                     }} className="group grid w-full grid-cols-[52px_minmax(0,1fr)] gap-3 rounded-xl border border-gold/40 bg-cream/90 p-2.5 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-gold focus-visible:outline focus-visible:outline-2 focus-visible:outline-rust">
                       <span className="h-[70px] overflow-hidden rounded-md border border-gold/25 bg-parch/40">
@@ -409,6 +456,7 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
                 </div> : null}
                 {message.widgets?.length ? <BonWidgets widgets={message.widgets} volumes={volumes} onOpenVolume={(volumeId) => {
                   setSection('catalog');
+                  setOpen(false);
                   window.setTimeout(() => window.dispatchEvent(new CustomEvent('tankobonbon:open-volume', { detail: { volumeId } })), 350);
                 }} /> : null}
             </div>
@@ -445,13 +493,6 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
                     {suggestion.label}
                   </button>
               )}
-              {preferencesRef.current.constraints.length ? <button type="button" disabled={thinking} onClick={() => {
-                preferencesRef.current = { constraints: [], seenIds: [] };
-                lastRecommendationIds.current = [];
-                lastRecommendationTitles.current = [];
-                setSuggestions(DEFAULT_SUGGESTIONS);
-                addBonReply('Book preferences cleared. Tell me what you feel like reading.');
-              }} className="min-h-10 shrink-0 rounded-full border border-gold/50 px-3 font-body text-xs font-bold text-rust focus-visible:outline focus-visible:outline-2 focus-visible:outline-rust">Reset book preferences</button> : null}
               </div>
 
               <form
@@ -464,15 +505,17 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
               <label className="sr-only" htmlFor="bon-input">
                 Message BON
               </label>
-              <input
+              <textarea
               id="bon-input"
               ref={inputRef}
               value={draft}
               disabled={thinking || catalogRefreshing}
               maxLength={500}
-              onChange={(event) => setDraft(event.target.value)}
+              rows={1}
+              onChange={(event) => { setDraft(event.target.value); event.target.style.height = 'auto'; event.target.style.height = `${Math.min(event.target.scrollHeight, 144)}px`; }}
+              onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void askBon(draft); } }}
               placeholder="Ask BON…"
-              className="tb-cut-sm h-11 min-w-0 flex-1 border border-gold/50 bg-parch/20 px-4 font-body text-[16px] font-600 text-umber outline-none transition-colors duration-150 placeholder:text-umber/45 focus:border-gold focus:bg-parch/40" />
+              className="tb-cut-sm bon-chat-input min-h-11 min-w-0 flex-1 resize-none border border-gold/50 bg-parch/20 px-4 py-2.5 font-body text-[16px] font-600 text-umber outline-none transition-colors duration-150 placeholder:text-umber/45 focus:border-gold focus:bg-parch/40" />
             
               <button
               type="submit"

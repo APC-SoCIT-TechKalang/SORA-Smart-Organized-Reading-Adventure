@@ -1465,7 +1465,7 @@ button:hover .tb-brand-seal { transform: rotate(-4deg) scale(1.04); border-color
     inset: 0 !important;
     z-index: 70;
     width: 100% !important;
-    height: 100dvh !important;
+    height: var(--bon-viewport-height, 100dvh) !important;
     max-width: none !important;
     max-height: none !important;
     margin: 0 !important;
@@ -1480,7 +1480,9 @@ button:hover .tb-brand-seal { transform: rotate(-4deg) scale(1.04); border-color
 
   .bon-chat-log {
     min-height: 0;
+    scrollbar-width: none;
   }
+  .bon-chat-log::-webkit-scrollbar { display: none; }
 
   .bon-chat-suggestions {
     flex: 0 0 auto;
@@ -1497,7 +1499,14 @@ button:hover .tb-brand-seal { transform: rotate(-4deg) scale(1.04); border-color
 
   .bon-chat-footer { min-width: 0; }
   .bon-chat-log { overflow-wrap: anywhere; overscroll-behavior: contain; }
+  .bon-chat-input { max-height: 9rem; overflow-y: auto; line-height: 1.35; }
 }
+
+.bon-message-content { min-width: 0; overflow-wrap: anywhere; }
+.bon-message-content p + p, .bon-message-content ul + p, .bon-message-content p + ul { margin-top: .65rem; }
+.bon-message-content ul { list-style: disc; padding-left: 1.25rem; }
+.bon-message-content li + li { margin-top: .25rem; }
+.bon-chat-input { max-height: 9rem; overflow-y: auto; line-height: 1.35; }
 
 /* Desktop chat is a fixed-height floating card beside BON. A definite height
    (rather than max-height + auto) lets the log flex and scroll while the
@@ -2907,3 +2916,4 @@ textarea.tb-input:focus {
 #root :is([class*="text-emerald"], [class*="text-green"], [class*="text-red"], [class*="text-rose"], [class*="text-amber"], [class*="text-yellow"], [class*="text-orange"], [class*="text-blue"], [class*="text-sky"]) svg.lucide {
   color: inherit;
 }
+.bon-message-content p { box-shadow: none; }

@@ -17,3 +17,6 @@ $$;
 
 revoke all on function sora_v2.public_catalog_availability(integer[]) from public;
 grant execute on function sora_v2.public_catalog_availability(integer[]) to anon, authenticated;
+
+-- PostgREST may continue returning PGRST202 until its function cache reloads.
+notify pgrst, 'reload schema';
