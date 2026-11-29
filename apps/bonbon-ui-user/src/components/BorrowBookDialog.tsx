@@ -169,7 +169,7 @@ export function BorrowBookDialog() {
       if (!result.data?.session_id) throw new Error('The book scan did not start a reading session. Please try again.');
       setBarcode('');
       setSuccess(`${result.data?.title ?? 'Book'} ${state.active ? 'was added to your reading session.' : 'started your reading session.'}`);
-      void refresh().catch(() => {});
+      void refresh().catch(() => undefined);
     } catch (cause) { setError(errorMessage(cause)); }
     finally { lock.current = false; setBusy(false); }
   };
