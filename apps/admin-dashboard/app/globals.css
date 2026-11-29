@@ -4,7 +4,7 @@
 @tailwind components;
 @tailwind utilities;
 
-:root { color-scheme: light; }
+:root { color-scheme: light; --ui-icon-gold: #f5cb73; }
 * { box-sizing: border-box; }
 body { margin: 0; background: #f8f8fc; color: #24223a; }
 button { font: inherit; }
@@ -1098,3 +1098,10 @@ body:has(.catalogue-detail:modal, .catalogue-copy-edit:modal) { overflow: hidden
   .catalogue-detail { width: 100%; max-width: none; }
   .catalogue-table th, .catalogue-table td { padding-inline: .5rem; }
 }
+
+/* Shared icon tone for admin navigation, controls, tables and dialogs. */
+body svg.lucide:not(:is([class*="text-emerald"], [class*="text-green"], [class*="text-red"], [class*="text-rose"], [class*="text-amber"], [class*="text-yellow"], [class*="text-orange"], [class*="text-blue"], [class*="text-sky"])),
+body .admin-animated-icon { color: var(--ui-icon-gold); flex-shrink: 0; filter: drop-shadow(0 1px 0 rgba(57, 30, 17, .7)); }
+body svg.lucide { stroke-width: 2; filter: drop-shadow(0 1px 0 rgba(57, 30, 17, .7)); }
+body :is([class*="text-emerald"], [class*="text-green"], [class*="text-red"], [class*="text-rose"], [class*="text-amber"], [class*="text-yellow"], [class*="text-orange"], [class*="text-blue"], [class*="text-sky"]) svg.lucide,
+body .admin-animated-icon.is-semantic { color: inherit; }

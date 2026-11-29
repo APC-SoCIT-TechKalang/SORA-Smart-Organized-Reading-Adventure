@@ -43,12 +43,12 @@ export function SideRail({ open, onToggle, guest = false, onNavigate }: { open: 
             return (
               <li key={item.id} className="relative">
                 <button type="button" onClick={() => onNavigate ? onNavigate(item.id) : setSection(item.id)} aria-current={isActive ? 'page' : undefined} className={`reader-rail-item relative flex min-h-[58px] w-full items-center gap-2.5 px-2.5 py-2 text-left ${isActive ? 'text-sand' : 'text-cream'}`}>
-                  {motionIcon ? <AnimatedIcon name={motionIcon} size={18} color="currentColor" fallback={Icon} className={isActive ? 'text-sun' : 'text-gold'} /> : <Icon aria-hidden="true" className={`h-[18px] w-[18px] shrink-0 ${isActive ? 'text-sun' : 'text-gold'}`} />}
+                  {motionIcon ? <AnimatedIcon name={motionIcon} size={18} fallback={Icon} /> : <Icon aria-hidden="true" className="h-[18px] w-[18px] shrink-0" />}
                   <span className="min-w-0 flex-1">
                     <span className="block font-display text-xs font-800 tracking-[.04em]">{item.label}</span>
                     <span className="mt-0.5 block truncate text-[11px] font-600 text-sand/80">{counts[item.id]}</span>
                   </span>
-                  {guest && (item.id === 'shelf' || item.id === 'commissions' || item.id === 'guide') ? <LockKeyholeIcon aria-hidden="true" className="h-3.5 w-3.5 text-sand/75" /> : <span aria-hidden="true" className="rounded border border-sand/20 px-1.5 py-0.5 text-[9px] font-800 text-sand/75">{item.shortcut}</span>}
+                  {guest && (item.id === 'shelf' || item.id === 'commissions' || item.id === 'guide') ? <LockKeyholeIcon aria-hidden="true" className="h-3.5 w-3.5" /> : <span aria-hidden="true" className="rounded border border-sand/20 px-1.5 py-0.5 text-[9px] font-800 text-sand/75">{item.shortcut}</span>}
                 </button>
               </li>
             );

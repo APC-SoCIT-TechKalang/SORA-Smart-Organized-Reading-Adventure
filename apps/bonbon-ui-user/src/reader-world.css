@@ -1,7 +1,7 @@
 .reader-world {
   --reader-ink: #2b170e;
   --reader-light: #fff5df;
-  --reader-gold: #f5cb73;
+  --reader-gold: var(--ui-icon-gold);
   --reader-serif: Cinzel, Georgia, serif;
   isolation: isolate;
   overflow-x: clip;

@@ -55,7 +55,7 @@ export function GameHUD() {
 
           <div className="flex min-w-0 items-center gap-2 justify-self-end">
             {session && readerAccess === 'active' && <button type="button" aria-label="Session history" title="Session history" aria-haspopup="dialog" onClick={() => { setAccountOpen(false); setHistoryOpen(true); }} className="reader-account-button tb-button-secondary h-11 w-11 shrink-0 !p-0">
-              <AnimatedIcon name="clock" size={18} color="currentColor" fallback={HistoryIcon} className="text-gold" />
+              <AnimatedIcon name="clock" size={18} fallback={HistoryIcon} />
             </button>}
             {session ? (
               <div className="relative">
