@@ -39,7 +39,7 @@ export async function POST(request: Request) {
   const requested = clean(body.difficulty, 20); const requestedDifficulty: Difficulty = requested === "Medium" || requested === "Hard" ? requested : "Easy";
   const prompt = clean(body.prompt, 800) || `Generate one ${requestedDifficulty} quest.`; const difficulty = inferQuestDifficulty(prompt, requestedDifficulty); const counts = requestedCounts(prompt, body.counts, difficulty);
   const [catalogResult, questResult, feedbackResult] = await Promise.all([
-    caller.schema("sora_v2").from("books").select("title,book_type,book_genre,book_copies(copy_status)"), caller.schema("sora_v2").from("quests").select("target_genre").order("created_at", { ascending: false }).limit(30),
+    caller.schema("sora_v2").from("books").select("title,book_type,book_genre,book_copies(copy_status)").is("archived_at", null), caller.schema("sora_v2").from("quests").select("target_genre").order("created_at", { ascending: false }).limit(30),
     caller.schema("sora_v2").from("quests").select("revised_parameters").not("revised_parameters", "is", null).order("updated_at", { ascending: false }).limit(20),
   ]);
   if (catalogResult.error) return NextResponse.json({ error: "The catalog could not be checked right now." }, { status: 503 });

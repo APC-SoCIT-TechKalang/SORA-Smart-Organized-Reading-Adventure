@@ -1,7 +1,7 @@
 import { database } from "../../lib/supabase";
 import { projectBook, projectCopy, type ReplacementBook, type ReplacementCopy } from "./dashboard-data";
 
-export const inventoryStatuses = ["In-Shelf", "With Reader", "In Return Cart", "On Hold", "Damaged"] as const;
+export const inventoryStatuses = ["In-Shelf", "With Reader", "In Return Cart", "On Hold", "Damaged", "Withdrawn"] as const;
 export const statusLabel = (status: string) => ({
   IN_SHELF: "In Shelf", WITH_READER: "With Reader", RETURN_CART: "Return Cart",
   "In-Shelf": "In Shelf", "In Return Cart": "Return Cart",
@@ -12,12 +12,14 @@ export const statusStyle = (status: string) => ({
   "Return Cart": "border-orange-200 bg-orange-50 text-orange-800",
   Damaged: "border-rose-200 bg-rose-50 text-rose-700",
   "On Hold": "border-violet-200 bg-violet-50 text-violet-700",
+  Withdrawn: "border-stone-300 bg-stone-100 text-stone-700",
 })[status] ?? "border-stone-200 bg-stone-50 text-stone-700";
 
 export const catalogueViews = {
   catalog: "Catalog",
   inventory: "Physical Inventory",
   attention: "Needs Attention",
+  archived: "Archived Books",
 };
 export type CatalogueView = keyof typeof catalogueViews;
 export const emptyFilters = { genre: "", status: "", condition: "", shelf: "", registered: "" };
@@ -31,7 +33,8 @@ export type CopyRow = ReplacementCopy & {
   kind: "copy"; id: string; title: string; author: string; volume: number | null;
 };
 type UnregisteredRow = { kind: "unregistered"; id: string; title: string; author: string; book_id: number; group_id: string };
-export type CatalogueRow = GroupRow | CopyRow | UnregisteredRow;
+type ArchivedRow = { kind: "archived"; id: string; title: string; author: string; book_id: number; volume_number: number | null; isbn: string | null; coverimage_url: string | null; copies: number };
+export type CatalogueRow = GroupRow | CopyRow | UnregisteredRow | ArchivedRow;
 export type CatalogueSummary = {
   titles: number; volumes: number; copies: number; returns: number; damaged: number;
   unregistered: number; genres: string[]; shelves: string[];
@@ -55,6 +58,13 @@ export async function readCataloguePage(options: {
   view: CatalogueView; query?: string; filters?: CatalogueFilters; sort?: string;
   page: number; size: number; bookId?: number; signal: AbortSignal;
 }) {
+  if (options.view === "archived") {
+    const { data, error } = await db().rpc("admin_archived_books_page", {
+      p_query: options.query ?? "", p_page: options.page, p_size: options.size,
+    }).abortSignal(options.signal);
+    if (error) throw error;
+    return data as PageResult<CatalogueRow>;
+  }
   const filters = options.filters ?? emptyFilters;
   const { data, error } = await db().rpc("admin_catalogue_page", {
     p_view: options.view, p_query: options.query ?? "", p_genre: filters.genre,

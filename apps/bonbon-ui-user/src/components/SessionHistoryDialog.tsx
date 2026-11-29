@@ -134,7 +134,7 @@ export function SessionHistoryDialog({ onClose }: { onClose: () => void }) {
           <h3 className="session-history-day-heading"><CalendarDaysIcon aria-hidden="true" size={16} /><span>{group.date}</span><small>{group.items.length} {group.items.length === 1 ? 'visit' : 'visits'}</small></h3>
           <div className="session-history-list">{group.items.map(item => {
             const books = logs.filter(log => usesReplacementSchema ? log.session_id === item.session_id : log.reading_log_id === item.session_id);
-            const titles = [...new Set(books.map(log => volumeById(String(log.book_id))?.title ?? `Book #${log.book_id}`))];
+            const titles = [...new Set(books.map(log => volumeById(String(log.book_id))?.title ?? log.book_title ?? `Book #${log.book_id}`))];
             const status = item.session_status === 'CLOSED' ? 'Completed' : item.session_status === 'CHECKOUT PENDING' ? 'Checkout pending' : 'Reading';
             const charges = sessionCharges(item);
             const isExpanded = expanded === item.session_id;

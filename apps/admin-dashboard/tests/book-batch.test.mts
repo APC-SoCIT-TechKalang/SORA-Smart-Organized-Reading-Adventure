@@ -1,6 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bookImportTemplate, bulkRowError, catalogGenreSummary, cleanBookGenres, expandBookQuantities, fillRepeatedBooks, normalizeBookIsbn, parseBookBatch, validBookIsbn } from "../components/admin/book-batch.ts";
+import { bookImportTemplate, bulkRowError, catalogGenreSummary, cleanBookGenres, emptyBulkRow, expandBookQuantities, fillRepeatedBooks, normalizeBookIsbn, parseBookBatch, removeQueuedRows, validBookIsbn } from "../components/admin/book-batch.ts";
+
+test("queue removal affects only selected pending registration rows and their counts", () => {
+  const rows = [
+    { ...emptyBulkRow(), queueId: "first", title: "Volume 1", quantity: 2, author: "A B", genre: "Sports", book_type: "Manga", age_rating: "13", shelf_location: "Shelf A1", isbn: "9781421587660" },
+    { ...emptyBulkRow(), queueId: "second", title: "Volume 2", quantity: 3, author: "A B", genre: "Sports", book_type: "Manga", age_rating: "13", shelf_location: "Shelf A1", isbn: "9781421587677" },
+    { ...emptyBulkRow(), queueId: "third", title: "Volume 3", quantity: 1, author: "A B", genre: "Sports", book_type: "Manga", age_rating: "13", shelf_location: "Shelf A1", isbn: "9781421587684" },
+  ];
+  const remaining = removeQueuedRows(rows, new Set(["first", "third"]));
+  assert.deepEqual(remaining.map(row => row.queueId), ["second"]);
+  assert.equal(remaining.reduce((sum, row) => sum + row.quantity, 0), 3);
+  assert.equal(removeQueuedRows(rows, new Set(rows.map(row => row.queueId!))).length, 0);
+  assert.equal(rows.length, 3);
+});
 
 test("bulk CSV accepts quoted fields and repeated ISBN copies", () => {
   const rows = parseBookBatch('isbn,title,author,genre,tags,book_type,age_rating,shelf\n9781646516544,"Blue Lock, Vol. 1",Muneyuki Kaneshiro,Sports,Teamwork,Manga,13,Shelf A2\n9781646516544,,,,,,,Shelf A3');

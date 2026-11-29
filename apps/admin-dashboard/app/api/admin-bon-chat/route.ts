@@ -201,6 +201,7 @@ async function catalogReply(caller: SupabaseClient, message: string, termOverrid
   if (!term && !wantsTitles) return null;
   let query = caller.schema("sora_v2").from("books")
     .select("title,volume_number,book_genre,authors(author_firstname,author_lastname),book_copies(copy_status)", { count: "exact" })
+    .is("archived_at", null)
     .order("title", { ascending: true })
     .limit(10);
   if (term) {

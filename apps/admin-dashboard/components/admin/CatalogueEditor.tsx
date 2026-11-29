@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { BookOpen, ChevronRight, Layers3, PackageOpen, PencilLine, Plus, Search, X } from "lucide-react";
-import { errorMessage } from "../../lib/supabase";
+import { BookOpen, ChevronRight, Layers3, MoreHorizontal, PackageOpen, PencilLine, Plus, Search, X } from "lucide-react";
+import { database, errorMessage } from "../../lib/supabase";
 import { ageRatingLabel } from "../../lib/age-rating";
 import { printBookLabels } from "./BookBarcodeLabels";
 import { EditCopyLocation, EditOneCopy, RegisterCopy } from "./EditCopyLocation";
@@ -11,6 +11,7 @@ import { EditBookCover } from "./EditBookCover";
 import { BulkEditVolumes } from "./BulkEditVolumes";
 import { InventoryAlerts } from "./InventoryAlerts";
 import { ReturnCartStation } from "./ReturnCartStation";
+import { ConfirmRemoval } from "./ConfirmRemoval";
 import { projectCopy, type Book, type Copy } from "./dashboard-data";
 import {
   catalogueViews, emptyFilters, inventoryStatuses, readCataloguePage, readCatalogueSummary,
@@ -28,6 +29,7 @@ type Props = {
 };
 type Selection = { group: string; title: string; bookId?: number };
 type Action = { kind: "edit" | "register" | "bulk"; book: Book } | { kind: "copy"; row: CopyRow };
+type Removal = { action: "archive" | "restore" | "delete_book" | "withdraw_copy" | "delete_copy"; bookId: number; copyId?: number; title: string; author: string; cover?: string | null; detail: string; copies?: number };
 
 function useResource<T>(load: (signal: AbortSignal) => Promise<T>) {
   const [state, setState] = useState<{ data?: T; error?: string; loading: boolean }>({ loading: true });
@@ -110,6 +112,8 @@ export function CatalogueEditor({ revision, run, setDrawer, setBulkDrawer, shelv
   const [covers, setCovers] = useState(false);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [action, setAction] = useState<Action | null>(null);
+  const [removal, setRemoval] = useState<Removal | null>(null);
+  const [notice, setNotice] = useState("");
   const [cartOpen, setCartOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
@@ -140,6 +144,7 @@ export function CatalogueEditor({ revision, run, setDrawer, setBulkDrawer, shelv
     if (next === view) return;
     setView(next);
     setPage(1);
+    if (next === "archived") setFilters(emptyFilters);
     if (next === "inventory") setFilters(current => ({ ...current, registered: "" }));
     setSelection(null);
   }
@@ -147,8 +152,19 @@ export function CatalogueEditor({ revision, run, setDrawer, setBulkDrawer, shelv
   function openDetails(row: CatalogueRow, trigger: HTMLButtonElement) {
     triggerRef.current = trigger;
     if (row.kind === "copy") setAction({ kind: "copy", row });
+    else if (row.kind === "archived") return;
     else setSelection(row.kind === "group" ? { group: row.id, title: row.title }
       : { group: row.group_id, title: row.title, bookId: row.book_id });
+  }
+
+  async function executeRemoval(target: Removal) {
+    const { error } = await database().schema("sora_v2").rpc("admin_remove_catalog_item", {
+      p_action: target.action, p_book_id: target.bookId, p_copy_id: target.copyId ?? null,
+    });
+    if (error) throw new Error(error.message);
+    setSelection(null);setAction(null);
+    setNotice(`${target.title}: ${target.action === "restore" ? "restored" : target.action === "archive" ? "archived" : target.action === "withdraw_copy" ? "copy withdrawn" : "permanently deleted"}.`);
+    void summary.retry();void result.retry();
   }
 
   function closeDetails() {
@@ -161,6 +177,7 @@ export function CatalogueEditor({ revision, run, setDrawer, setBulkDrawer, shelv
   const filterCount = Object.values(filters).filter(Boolean).length;
   return <div className="space-y-4">
     <InventoryAlerts />
+    {notice && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</p>}
     {cartOpen && <ReturnCart revision={revision} close={() => setCartOpen(false)} onShelve={shelveCopy} onBulkComplete={() => { void summary.retry(); void result.retry(); }} />}
     <section aria-label="Book management workspace" className="catalogue-workspace rounded-2xl border bg-[#fffdf9]">
       <div className="catalogue-summary">
@@ -193,14 +210,14 @@ export function CatalogueEditor({ revision, run, setDrawer, setBulkDrawer, shelv
           <Search size={16} aria-hidden="true" /><span className="sr-only">Search books and copies</span>
           <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Title, series, author, ISBN, or barcode" />
         </label>
-        <FilterSelect label="Genre" value={filters.genre} items={(stats?.genres ?? []).map(value => [value, value])} onChange={value => updateFilter("genre", value)} />
+        {view !== "archived" && <><FilterSelect label="Genre" value={filters.genre} items={(stats?.genres ?? []).map(value => [value, value])} onChange={value => updateFilter("genre", value)} />
         <FilterSelect label="Status" value={filters.status} items={inventoryStatuses.map(value => [value, statusLabel(value)])} onChange={value => updateFilter("status", value)} />
         <FilterSelect label="Condition" value={filters.condition} items={[["noted", "Has condition notes"], ["blank", "No condition notes"]]} onChange={value => updateFilter("condition", value)} />
         <FilterSelect label="Location" value={filters.shelf} items={[["unassigned", "Unassigned"], ...(stats?.shelves ?? []).map(value => [value, value] as const)]} onChange={value => updateFilter("shelf", value)} />
-        {view !== "inventory" && <FilterSelect label="Registration" value={filters.registered} items={[["yes", "Has physical copies"], ["no", "No physical copies"]]} onChange={value => updateFilter("registered", value)} />}
-        <label className="flex items-center gap-1.5 text-xs">Sort by
+        {view !== "inventory" && <FilterSelect label="Registration" value={filters.registered} items={[["yes", "Has physical copies"], ["no", "No physical copies"]]} onChange={value => updateFilter("registered", value)} />}</>}
+        {view !== "archived" && <label className="flex items-center gap-1.5 text-xs">Sort by
           <select className="catalogue-control" value={sort} onChange={event => { setSort(event.target.value); setPage(1); }}><option value="title">Title</option><option value="author">Author</option></select>
-        </label>
+        </label>}
         {view === "catalog" && <label className="flex min-h-10 items-center gap-2 rounded-lg border border-[#dac7b2] bg-white px-3 text-xs font-semibold"><input type="checkbox" checked={covers} onChange={event => setCovers(event.target.checked)} /> Show covers</label>}
         {(Boolean(query) || filterCount > 0) && <button type="button" className="catalogue-control" onClick={() => {
           setQuery(""); setSearch(""); setFilters(emptyFilters); setPage(1);
@@ -211,24 +228,25 @@ export function CatalogueEditor({ revision, run, setDrawer, setBulkDrawer, shelv
         <table className="catalogue-table">
           <thead><tr>
             <th scope="col">{view === "catalog" ? "Title / author" : "Volume / author"}</th>
-            {view === "catalog" ? <><th scope="col">Volumes</th><th scope="col">Copies</th><th scope="col">Inventory summary</th></>
+            {view === "catalog" ? <><th scope="col">Volumes</th><th scope="col">Copies</th><th scope="col">Inventory summary</th></> : view === "archived" ? <><th scope="col">Volume</th><th scope="col">Copies</th><th scope="col">ISBN</th></>
               : <><th scope="col">Copy barcode</th><th scope="col">{view === "attention" ? "Needs attention" : "Status"}</th><th scope="col">Condition notes</th><th scope="col">Location</th></>}
             <th scope="col"><span className="sr-only">Details</span></th>
           </tr></thead>
           <tbody>
             {rows.filter(row => view === "catalog" ? row.kind === "group" : row.kind !== "group").map(row =>
-              <RecordRow key={`${row.kind}-${row.id}`} row={row} covers={covers} selected={row.kind === "group" ? row.id === selection?.group : row.kind === "unregistered" && row.book_id === selection?.bookId} pending={pending} onOpen={openDetails} />)}
+              <RecordRow key={`${row.kind}-${row.id}`} row={row} covers={covers} selected={row.kind === "group" ? row.id === selection?.group : row.kind === "unregistered" && row.book_id === selection?.bookId} pending={pending} onOpen={openDetails} onRemove={setRemoval} />)}
           </tbody>
         </table>
       </div>
       {!pending && !result.error && !rows.length && <p className="px-4 py-8 text-center text-sm text-[#745842]">No records match this view and its filters.</p>}
       <Pagination page={page} size={size} count={count} setPage={setPage} busy={pending} setSize={value => { setSize(value); setPage(1); }} />
     </section>
-    {selection && !action && <DetailsDrawer key={selection.bookId ?? selection.group} selection={selection} revision={revision} close={closeDetails} onAction={setAction} run={run} />}
+    {selection && !action && <DetailsDrawer key={selection.bookId ?? selection.group} selection={selection} revision={revision} close={closeDetails} onAction={setAction} onRemove={setRemoval} run={run} />}
     {action?.kind === "edit" && <EditBookCover book={action.book} close={closeAction} run={run} />}
     {action?.kind === "register" && <RegisterCopy book={action.book} close={closeAction} run={run} />}
     {action?.kind === "bulk" && <BulkCopies book={action.book} close={closeAction} run={run} />}
     {action?.kind === "copy" && <EditOneCopy key={action.row.copy_id} copy={projectCopy(action.row)} title={action.row.title} close={closeAction} run={run} />}
+    {removal && <ConfirmRemoval title={removal.action === "archive" ? "Archive this volume from the active catalog?" : removal.action === "restore" ? "Restore this archived volume?" : removal.action === "withdraw_copy" ? "Withdraw this physical copy?" : "Permanently delete this unused record?"} description={removal.action === "archive" ? "This volume will be hidden from readers and BON. Existing reading history is preserved." : removal.action === "restore" ? "This volume will return to the active catalog." : removal.action === "withdraw_copy" ? "The copy will no longer be available for reading. Its history and barcode remain on record." : "This action cannot be undone. The server will refuse deletion if any copies or historical activity depend on this record."} name={removal.title} author={removal.author} cover={removal.cover} detail={removal.detail + (removal.copies !== undefined ? ` · ${removal.copies} physical copies` : "")} confirmLabel={removal.action === "archive" ? "Archive volume" : removal.action === "restore" ? "Restore volume" : removal.action === "withdraw_copy" ? "Withdraw copy" : "Permanently delete"} onConfirm={()=>executeRemoval(removal)} onClose={()=>setRemoval(null)} />}
   </div>;
 
   function updateFilter(key: keyof CatalogueFilters, value: string) {
@@ -252,16 +270,18 @@ function FilterSelect({ label, value, items, onChange }: {
   </select>;
 }
 
-function RecordRow({ row, covers, selected, pending, onOpen }: {
+function RecordRow({ row, covers, selected, pending, onOpen, onRemove }: {
   row: CatalogueRow; covers: boolean; selected: boolean; pending: boolean;
   onOpen: (row: CatalogueRow, trigger: HTMLButtonElement) => void;
+  onRemove: (target: Removal) => void;
 }) {
   const button = useRef<HTMLButtonElement>(null);
+  const [menuAbove, setMenuAbove] = useState(false);
   return <tr data-selected={selected} className="cursor-pointer" onClick={event => {
     if (!pending && event.target instanceof Element && !event.target.closest("button")) button.current?.click();
   }}>
     <th scope="row">
-      <button ref={button} type="button" className="catalogue-title-button" disabled={pending} aria-haspopup="dialog"
+      <button ref={button} type="button" className="catalogue-title-button" disabled={pending || row.kind === "archived" || (row.kind === "copy" && row.copy_status === "Withdrawn")} aria-haspopup="dialog"
         aria-expanded={row.kind === "copy" ? undefined : selected}
         onClick={event => onOpen(row, event.currentTarget)}>
         {row.kind === "group" && covers && (row.cover ? <CoverThumbnail url={row.cover} /> : <span className="catalogue-thumb"><BookOpen size={14} aria-hidden="true" /></span>)}
@@ -273,13 +293,28 @@ function RecordRow({ row, covers, selected, pending, onOpen }: {
       <td className="tabular-nums">{row.volumes.toLocaleString()}</td><td className="tabular-nums">{row.copies.toLocaleString()}</td>
       <td>{row.copies ? <span className="flex flex-wrap gap-x-3 gap-y-1">{Object.entries(row.statuses).map(([status, total]) =>
         <span key={status} className={status === "Damaged" || status === "In Return Cart" ? "font-semibold text-[#943916]" : ""}>{total.toLocaleString()} {statusLabel(status)}</span>)}</span> : "No copies"}</td>
+    </> : row.kind === "archived" ? <>
+      <td>{row.volume_number ?? "—"}</td><td>{row.copies.toLocaleString()}</td><td className="font-mono">{row.isbn || "—"}</td>
     </> : row.kind === "copy" ? <>
       <td className="font-mono">{row.barcode}</td>
       <td><CopyStatus status={row.copy_status} /></td>
       <td><span className="block max-w-48 truncate" title={row.condition_notes ?? undefined}>{row.condition_notes || "—"}</span></td>
       <td>{row.shelf_location || "Unassigned"}</td>
     </> : <><td>—</td><td className="font-semibold text-[#943916]">No physical copies</td><td>—</td><td>—</td></>}
-    <td><ChevronRight size={17} className="text-[#a65b32]" aria-hidden="true" /></td>
+    <td><details className="relative" onKeyDown={event=>{if(event.key==="Escape"){event.preventDefault();event.currentTarget.open=false;event.currentTarget.querySelector("summary")?.focus();}}} onBlur={event=>{if(!event.currentTarget.contains(event.relatedTarget))event.currentTarget.open=false;}}><summary tabIndex={0} onClick={event=>{const rect=event.currentTarget.getBoundingClientRect();const bounds=event.currentTarget.closest(".catalogue-table-wrap")?.getBoundingClientRect();setMenuAbove(Boolean(bounds&&bounds.bottom-rect.bottom<210&&rect.top-bounds.top>210));}} aria-label={`Actions for ${row.title}`} className="grid h-10 w-10 cursor-pointer list-none place-items-center rounded-lg border border-[#ddc8af] bg-white text-[#825333] [&::-webkit-details-marker]:hidden"><MoreHorizontal size={19} /></summary><div className={`absolute right-0 z-30 min-w-44 rounded-xl border border-[#dcc6a8] bg-[#fffaf1] p-1.5 text-xs shadow-xl ${menuAbove?"bottom-full":"top-full"}`}>
+      {row.kind === "archived" ? <>
+        <button type="button" className="block w-full rounded-lg px-3 py-2.5 text-left hover:bg-[#f5e7d2]" onClick={()=>onRemove({action:"restore",bookId:row.book_id,title:row.title,author:row.author,cover:row.coverimage_url,detail:row.volume_number!==null?`Volume ${row.volume_number}`:"Archived edition",copies:row.copies})}>Restore volume</button>
+        <button type="button" disabled={row.copies>0} title={row.copies>0?"Restore the volume and remove its physical copies first":undefined} className="block w-full rounded-lg px-3 py-2.5 text-left text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40" onClick={()=>onRemove({action:"delete_book",bookId:row.book_id,title:row.title,author:row.author,cover:row.coverimage_url,detail:"Archived catalog record",copies:row.copies})}>Permanently delete</button>
+      </> : row.kind === "copy" ? <>
+        {row.copy_status!=="Withdrawn" && <button type="button" className="block w-full rounded-lg px-3 py-2.5 text-left hover:bg-[#f5e7d2]" onClick={()=>button.current?.click()}>Manage physical copy</button>}
+        <button type="button" className="block w-full rounded-lg px-3 py-2.5 text-left text-rose-700 hover:bg-rose-50" onClick={()=>onRemove({action:row.copy_status==="Withdrawn"?"delete_copy":"withdraw_copy",bookId:row.book_id,copyId:row.copy_id,title:row.title,author:row.author,detail:`Barcode ${row.barcode}`})}>{row.copy_status==="Withdrawn"?"Permanently delete unused copy":"Withdraw copy"}</button>
+      </> : <>
+        <button type="button" className="block w-full rounded-lg px-3 py-2.5 text-left hover:bg-[#f5e7d2]" onClick={()=>button.current?.click()}>View book details</button>
+        <button type="button" className="block w-full rounded-lg px-3 py-2.5 text-left hover:bg-[#f5e7d2]" onClick={()=>button.current?.click()}>Edit metadata · choose volume</button>
+        <button type="button" className="block w-full rounded-lg px-3 py-2.5 text-left hover:bg-[#f5e7d2]" onClick={()=>button.current?.click()}>Manage copies · choose volume</button>
+        <button type="button" className="block w-full rounded-lg px-3 py-2.5 text-left text-rose-700 hover:bg-rose-50" onClick={()=>button.current?.click()}>Archive · choose volume</button>
+      </>}
+    </div></details></td>
   </tr>;
 }
 
@@ -297,8 +332,8 @@ function CoverThumbnail({ url }: { url: string }) {
   return <img src={sized} alt="" loading="lazy" decoding="async" width={40} height={56} onError={() => setFailed(true)} className="catalogue-thumb" />;
 }
 
-function DetailsDrawer({ selection, revision, close, onAction, run }: {
-  selection: Selection; revision: number; close: () => void; onAction: (action: Action) => void; run: Run;
+function DetailsDrawer({ selection, revision, close, onAction, onRemove, run }: {
+  selection: Selection; revision: number; close: () => void; onAction: (action: Action) => void; onRemove: (target: Removal) => void; run: Run;
 }) {
   const [page, setPage] = useState(1);
   const [currentVolume, setCurrentVolume] = useState<number | null>(null);
@@ -329,7 +364,7 @@ function DetailsDrawer({ selection, revision, close, onAction, run }: {
     {rows.map(volume => <VolumeRow key={volume.book.book_id} volume={volume}
       open={currentVolume === volume.book.book_id || result.data?.count === 1}
       onToggle={() => setCurrentVolume(current => current === volume.book.book_id ? null : volume.book.book_id)}
-      single={result.data?.count === 1} onAction={onAction} revision={revision}
+      single={result.data?.count === 1} onAction={onAction} onRemove={onRemove} revision={revision}
       selected={selectedIds.includes(volume.book.book_id)} onSelect={() => toggleVolume(volume.book.book_id)} selectable={!selection.bookId} />)}
     {(result.data?.count ?? 0) > 25 && <Pagination page={page} size={25} count={result.data!.count} setPage={setPage} busy={result.loading} />}
     {bulkOpen && <BulkEditVolumes ids={selectedIds} title={selection.title} run={run} close={() => setBulkOpen(false)} done={() => { setSelectedIds([]); void result.retry(); }} />}
@@ -369,9 +404,9 @@ function CatalogueDialog({ title, close, children }: { title: string; close: () 
   </dialog>, document.body);
 }
 
-function VolumeRow({ volume, open, onToggle, single, onAction, revision, selected, onSelect, selectable }: {
+function VolumeRow({ volume, open, onToggle, single, onAction, onRemove, revision, selected, onSelect, selectable }: {
   volume: VolumeDetail; open: boolean; onToggle: () => void;
-  single: boolean; onAction: (action: Action) => void; revision: number;
+  single: boolean; onAction: (action: Action) => void; onRemove: (target: Removal) => void; revision: number;
   selected: boolean; onSelect: () => void; selectable: boolean;
 }) {
   const { book, copies, reads, number } = volume;
@@ -400,22 +435,23 @@ function VolumeRow({ volume, open, onToggle, single, onAction, revision, selecte
           <button type="button" className="catalogue-control" onClick={() => onAction({ kind: "edit", book })}>Edit volume</button>
           <button type="button" className="catalogue-control catalogue-primary" onClick={() => onAction({ kind: "register", book })}>Register copy</button>
           {copies > 0 && <button type="button" className="catalogue-control" onClick={() => onAction({ kind: "bulk", book })}>Manage copies</button>}
+          <button type="button" className="catalogue-control text-rose-700" onClick={() => onRemove({action:"archive",bookId:book.book_id,title:book.title,author:book.author||"",cover:book.cover_image_url,detail:number!==null?`Volume ${number}`:"Catalog edition",copies})}>Archive volume</button>
         </div>
-        {copies > 0 && <CopyDetails book={book} onAction={onAction} revision={revision} />}
+        {copies > 0 && <CopyDetails book={book} onAction={onAction} onRemove={onRemove} revision={revision} />}
       </>}
     </div>
   </article>;
 }
 
-function CopyDetails({ book, onAction, revision }: { book: Book; onAction: (action: Action) => void; revision: number }) {
+function CopyDetails({ book, onAction, onRemove, revision }: { book: Book; onAction: (action: Action) => void; onRemove: (target: Removal) => void; revision: number }) {
   const [open, setOpen] = useState(false);
   return <div className="mt-3">
     <button type="button" className="catalogue-control" aria-expanded={open} onClick={() => setOpen(value => !value)}>{open ? "Hide physical copies" : "View physical copies"}</button>
-    {open && <VolumeCopies book={book} onAction={onAction} revision={revision} />}
+    {open && <VolumeCopies book={book} onAction={onAction} onRemove={onRemove} revision={revision} />}
   </div>;
 }
 
-function VolumeCopies({ book, onAction, revision }: { book: Book; onAction: (action: Action) => void; revision: number }) {
+function VolumeCopies({ book, onAction, onRemove, revision }: { book: Book; onAction: (action: Action) => void; onRemove: (target: Removal) => void; revision: number }) {
   const [page, setPage] = useState(1);
   const load = useCallback((signal: AbortSignal) => {
     void revision;
@@ -428,8 +464,9 @@ function VolumeCopies({ book, onAction, revision }: { book: Book; onAction: (act
       <div className="flex flex-wrap items-center gap-1.5"><strong className="break-all font-mono">{row.barcode}</strong><CopyStatus status={row.copy_status} /></div>
       <p className="mt-1 break-words">{row.shelf_location ?? "Unassigned"} · {row.condition_notes || "No condition notes"}</p>
       <div className="mt-1 flex flex-wrap gap-1.5">
-        <button type="button" className="catalogue-control" onClick={() => onAction({ kind: "copy", row })}>Edit copy</button>
+        {row.copy_status!=="Withdrawn" && <button type="button" className="catalogue-control" onClick={() => onAction({ kind: "copy", row })}>Edit copy</button>}
         <button type="button" className="catalogue-control" onClick={() => printBookLabels([copyLabel(book, projectCopy(row))])}>Print label</button>
+        <button type="button" className="catalogue-control text-rose-700" onClick={()=>onRemove({action:row.copy_status==="Withdrawn"?"delete_copy":"withdraw_copy",bookId:book.book_id,copyId:row.copy_id,title:book.title,author:book.author||"",cover:book.cover_image_url,detail:`Barcode ${row.barcode}`})}>{row.copy_status==="Withdrawn"?"Delete unused copy":"Withdraw copy"}</button>
       </div>
     </div>)}
     <Pagination page={page} size={25} count={result.data?.count ?? 0} setPage={setPage} busy={result.loading} />

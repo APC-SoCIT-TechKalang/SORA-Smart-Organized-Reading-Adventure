@@ -762,7 +762,7 @@ export async function POST(request: NextRequest) {
 
     const existingQuery = replacementSchema
       ? await replacementClient.from("books")
-          .select("book_id,title,original_title,romanized_title,isbn,publisher,publication_date,imprint,book_type,age_rating,book_description,coverimage_url,book_genre,authors(author_firstname,author_lastname)")
+          .select("book_id,title,original_title,romanized_title,isbn,publisher,publication_date,imprint,book_type,age_rating,book_description,coverimage_url,book_genre,archived_at,authors(author_firstname,author_lastname)")
           .eq("isbn", canonicalIsbn).maybeSingle()
       : await client
           .from("books")
@@ -774,6 +774,8 @@ export async function POST(request: NextRequest) {
     const { data: rawExisting, error: existingError } = existingQuery;
     const existing = rawExisting as Record<string, any> | null;
     if (existingError) throw existingError;
+    if (replacementSchema && existing?.archived_at)
+      return NextResponse.json({ error: "This ISBN is archived. Restore its volume in Book Management before registering more copies." }, { status: 409 });
     let existingMetadata: BookMetadata | null = null;
     const existingBookId = existing ? Number(existing.book_id) : null;
     if (existing) {
