@@ -1,3 +1,5 @@
+import { normalizeAgeRating } from "../../lib/age-rating.ts";
+
 export type BulkBookRow = {
   isbn: string;
   title: string;
@@ -89,7 +91,7 @@ export function parseBookBatch(text: string): BulkBookRow[] {
       description: column(record, "description", "synopsis"),
       format: column(record, "format") || "Physical",
       book_type: column(record, "booktype") || "Manga",
-      age_rating: column(record, "agerating"),
+      age_rating: normalizeAgeRating(column(record, "agerating")),
       shelf_location: column(record, "shelf", "shelflocation"),
       quantity: quantity === "" ? 1 : Number(quantity),
       cover_image_url: column(record, "coverimageurl", "coverurl"),
@@ -109,7 +111,7 @@ export function bulkRowError(row: BulkBookRow) {
   if (!row.existingBookId && !row.title.trim()) return "Title is required.";
   if (!row.existingBookId && row.author.trim().split(/\s+/).length < 2) return "Author first and last name are required.";
   if (!row.existingBookId && !row.genre.trim()) return "Genre is required.";
-  if (!row.existingBookId && !/^(0|[1-9]\d*)$/.test(row.age_rating)) return "Age rating is required.";
+  if (!row.existingBookId && !["0", "13", "16"].includes(row.age_rating)) return "Choose Everyone, Teen, or Older Teen.";
   if (!row.existingBookId && !["Manga", "Light Novel", "Adult Manga"].includes(row.book_type)) return "Choose a book type.";
   return "";
 }
@@ -140,7 +142,7 @@ export function expandBookQuantities(rows: BulkBookRow[]) {
 
 export const bookImportTemplate = [
   "isbn,title,author,original_title,romanized_title,contributors,series_name,volume_number,publisher,publication_date,imprint,genre,tags,demographic,description,book_type,format,age_rating,quantity,shelf,condition,acquisition_date,cover_image_url",
-  '9781646516544,"Blue Lock, Vol. 1",Muneyuki Kaneshiro,,,Yusuke Nomura,Blue Lock,1,Kodansha Comics,2022-06-21,,Sports,"Competition,Football",Shonen,"A high-stakes football competition.",Manga,Physical,13,1,Shelf A2,Good,2026-11-26,',
+  '9781646516544,"Blue Lock, Vol. 1",Muneyuki Kaneshiro,,,Yusuke Nomura,Blue Lock,1,Kodansha Comics,2022-06-21,,Sports,"Competition,Football",Shonen,"A high-stakes football competition.",Manga,Physical,Teen,1,Shelf A2,Good,2026-11-26,',
 ].join("\r\n");
 
 export function fillRepeatedBooks(rows: BulkBookRow[]) {

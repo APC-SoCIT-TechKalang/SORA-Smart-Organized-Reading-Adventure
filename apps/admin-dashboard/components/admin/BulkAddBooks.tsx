@@ -5,7 +5,9 @@ import { createPortal } from "react-dom";
 import { BookOpen, Download, LoaderCircle, Pencil, Plus, Printer, ScanLine, Trash2, Upload, X } from "lucide-react";
 import { database } from "../../lib/supabase";
 import { updateCatalogIdentity } from "../../lib/catalog-title";
+import { normalizeAgeRating } from "../../lib/age-rating";
 import type { Shelf } from "./dashboard-data";
+import { AgeRatingSelect } from "./AgeRatingSelect";
 import { printBookLabels, type BookLabel } from "./BookBarcodeLabels";
 import { bookImportTemplate, bulkRowError, catalogGenreSummary, cleanBookGenres, emptyBulkRow, expandBookQuantities, fillRepeatedBooks, normalizeBookIsbn, parseBookBatch, validBookIsbn, type BulkBookRow } from "./book-batch";
 
@@ -44,7 +46,7 @@ export function BulkAddBooks({ data, close, run }:Props) {
     const known=new Map(found.map(book=>[normalizeBookIsbn(book.isbn),book]));
     setRows(fillRepeatedBooks(next.map(row=>{
       const book=known.get(normalizeBookIsbn(row.isbn));
-      return book?{...row,existingBookId:book.book_id,title:book.title,author:book.authors?`${book.authors.author_firstname} ${book.authors.author_lastname}`:row.author,genre:book.book_genre??row.genre,book_type:book.book_type,age_rating:String(book.age_rating),cover_image_url:book.coverimage_url??row.cover_image_url}:{...row,existingBookId:undefined};
+      return book?{...row,existingBookId:book.book_id,title:book.title,author:book.authors?`${book.authors.author_firstname} ${book.authors.author_lastname}`:row.author,genre:book.book_genre??row.genre,book_type:book.book_type,age_rating:normalizeAgeRating(book.age_rating),cover_image_url:book.coverimage_url??row.cover_image_url}:{...row,existingBookId:undefined};
     })));
   };
 
@@ -63,7 +65,7 @@ export function BulkAddBooks({ data, close, run }:Props) {
       const result=await response.json() as LookupResponse;
       if(!response.ok)throw new Error(result.error||"No metadata was found.");
       const meta=result.metadata||{};
-      const next:BulkBookRow={...emptyBulkRow(),isbn,title:meta.title||"",author:meta.author||"",original_title:meta.original_title||"",romanized_title:meta.romanized_title||"",contributors:meta.contributors||"",series_name:meta.series_name||"",volume_number:meta.volume_number||"",publisher:meta.publisher||"",publication_date:meta.publication_date||"",imprint:meta.imprint||"",genre:cleanBookGenres(meta.genres||meta.genre||"").join(", "),tags:meta.themes||"",demographic:meta.demographic||"",description:meta.description||"",format:meta.format||"Physical",book_type:meta.book_type||"Manga",age_rating:meta.age_rating||"",shelf_location:shelves[0]||"",cover_image_url:result.coverCandidates?.[0]||meta.cover_image_url,existingBookId:result.existingBookId??undefined};
+      const next:BulkBookRow={...emptyBulkRow(),isbn,title:meta.title||"",author:meta.author||"",original_title:meta.original_title||"",romanized_title:meta.romanized_title||"",contributors:meta.contributors||"",series_name:meta.series_name||"",volume_number:meta.volume_number||"",publisher:meta.publisher||"",publication_date:meta.publication_date||"",imprint:meta.imprint||"",genre:cleanBookGenres(meta.genres||meta.genre||"").join(", "),tags:meta.themes||"",demographic:meta.demographic||"",description:meta.description||"",format:meta.format||"Physical",book_type:meta.book_type||"Manga",age_rating:normalizeAgeRating(meta.age_rating),shelf_location:shelves[0]||"",cover_image_url:result.coverCandidates?.[0]||meta.cover_image_url,existingBookId:result.existingBookId??undefined};
       setRows(current=>fillRepeatedBooks([...current,next]));setScan("");
     }catch(cause){setRows(current=>[...current,{...emptyBulkRow(),isbn,shelf_location:shelves[0]||""}]);setScan("");setError(`${cause instanceof Error?cause.message:"Lookup failed"} The ISBN was added for review.`);}finally{setBusy(false);}
   };
@@ -130,7 +132,7 @@ function QueueCard({row,index,shelves,showError,expanded,toggle,edit,remove,spli
         <Input label="Publication date" value={row.publication_date} disabled={catalogLocked} placeholder="YYYY-MM-DD or year" onChange={value=>edit(index,"publication_date",value)}/><Input label="Imprint" value={row.imprint} disabled={catalogLocked} onChange={value=>edit(index,"imprint",value)}/>
         <Input label="Contributors" value={row.contributors} disabled={catalogLocked} placeholder="Illustrator, translator, editor" onChange={value=>edit(index,"contributors",value)}/><Input label="Genres *" value={row.genre} disabled={catalogLocked} placeholder="Adventure, Fantasy" onChange={value=>edit(index,"genre",value)}/>
         <Input label="Themes" value={row.tags} disabled={catalogLocked} placeholder="Friendship, found family" onChange={value=>edit(index,"tags",value)}/><Input label="Demographic" value={row.demographic} disabled={catalogLocked} placeholder="e.g. Shonen" onChange={value=>edit(index,"demographic",value)}/>
-        <Input label="Age rating (minimum age) *" value={row.age_rating} disabled={catalogLocked} type="number" placeholder="e.g. 13" onChange={value=>edit(index,"age_rating",value)}/><label className="text-[10px] font-bold uppercase tracking-[.12em] text-[#765640]">Book type<select value={row.book_type} disabled={catalogLocked} onChange={event=>edit(index,"book_type",event.target.value)} className={`${field} mt-1`}><option>Manga</option><option>Light Novel</option><option>Adult Manga</option></select></label>
+        <label className="text-[10px] font-bold uppercase tracking-[.12em] text-[#765640]">Age rating *<AgeRatingSelect value={row.age_rating} disabled={catalogLocked} onChange={value=>edit(index,"age_rating",value)} className={`${field} mt-1 disabled:bg-[#f3eadf] disabled:text-[#9d8877]`} required/></label><label className="text-[10px] font-bold uppercase tracking-[.12em] text-[#765640]">Book type<select value={row.book_type} disabled={catalogLocked} onChange={event=>edit(index,"book_type",event.target.value)} className={`${field} mt-1`}><option>Manga</option><option>Light Novel</option><option>Adult Manga</option></select></label>
         <label className="text-[10px] font-bold uppercase tracking-[.12em] text-[#765640]">Format<select value={row.format} disabled={catalogLocked} onChange={event=>edit(index,"format",event.target.value)} className={`${field} mt-1`}><option>Physical</option></select></label><Input label="Cover image URL" value={row.cover_image_url||""} disabled={catalogLocked} onChange={value=>edit(index,"cover_image_url",value)}/>
       </div>
       <Textarea label="Synopsis" value={row.description} disabled={catalogLocked} placeholder="Description shown on the book detail screen..." onChange={value=>edit(index,"description",value)}/>
