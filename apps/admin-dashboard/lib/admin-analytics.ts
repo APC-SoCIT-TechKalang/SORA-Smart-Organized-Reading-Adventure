@@ -33,7 +33,7 @@ export function resolvePeriod(question: string, history: { role: string; content
 }
 
 type Session = { session_id: number; user_id: string | null; copy_id: number | null; borrow_date: string; return_date: string | null; session_status: string };
-type Book = { book_id: number; title: string; series_name: string | null; book_type: string | null; book_genre: string | null; volume_number: number | null; archived_at: string | null };
+type Book = { book_id: number; title: string; series_name: string | null; book_type: string | null; book_genre: string | null; volume_number: number | null; archived_at: string | null; coverimage_url: string | null; authors: { author_firstname: string; author_lastname: string } | null };
 type Copy = { copy_id: number; book_id: number; copy_status: string };
 type Enrollment = { quest_status: string };
 type Redemption = { redemption_status: string; reward_id: number; rewards: { reward_name: string } | null };
@@ -55,7 +55,7 @@ export async function loadAnalytics(client: SupabaseClient, period: Period) {
   const start = dayStart(period.start).toISOString(), end = dayStart(period.end).toISOString();
   const results = await Promise.allSettled([
     allRows<Session>(client, "sessions", "session_id,user_id,copy_id,borrow_date,return_date,session_status", "session_id", query => query.gte("borrow_date", start).lt("borrow_date", end), 20000),
-    allRows<Book>(client, "books", "book_id,title,series_name,book_type,book_genre,volume_number,archived_at", "book_id", undefined, 10000),
+    allRows<Book>(client, "books", "book_id,title,series_name,book_type,book_genre,volume_number,archived_at,coverimage_url,authors(author_firstname,author_lastname)", "book_id", undefined, 10000),
     allRows<Copy>(client, "book_copies", "copy_id,book_id,copy_status", "copy_id", undefined, 50000),
     allRows<Enrollment>(client, "user_quests", "quest_status", "user_quest_id", undefined, 20000),
     allRows<Redemption>(client, "redemptions", "redemption_status,reward_id,rewards(reward_name)", "redemption_id", undefined, 20000),
@@ -90,7 +90,7 @@ export async function loadAnalytics(client: SupabaseClient, period: Period) {
     hours.set(hour, (hours.get(hour) ?? 0) + 1);
     if (session.return_date) { completed++; minutes += Math.max(0, Math.floor((new Date(session.return_date).getTime() - new Date(session.borrow_date).getTime()) / 60000)); }
   }
-  const ranked = books.filter(book => !book.archived_at).map(book => ({ title: book.title, series: book.series_name, format: book.book_type, sessions: counts.get(book.book_id) ?? 0, copies: copiesPerBook.get(book.book_id) ?? 0 })).sort((a, b) => b.sessions - a.sessions || a.title.localeCompare(b.title));
+  const ranked = books.filter(book => !book.archived_at).map(book => ({ id: book.book_id, author: book.authors ? `${book.authors.author_firstname} ${book.authors.author_lastname}`.trim() : "Unknown creator", volume: book.volume_number, cover: book.coverimage_url, title: book.title, series: book.series_name, format: book.book_type, sessions: counts.get(book.book_id) ?? 0, copies: copiesPerBook.get(book.book_id) ?? 0 })).sort((a, b) => b.sessions - a.sessions || a.title.localeCompare(b.title));
   const rewardCounts = new Map<string, number>();
   for (const redemption of redemptions) if (redemption.redemption_status !== "CANCELLED") { const name = redemption.rewards?.reward_name ?? `Reward ${redemption.reward_id}`; rewardCounts.set(name, (rewardCounts.get(name) ?? 0) + 1); }
   return {
@@ -98,7 +98,7 @@ export async function loadAnalytics(client: SupabaseClient, period: Period) {
     definitions: "A reading session is a session started in this period. Minutes use completed sessions' borrow/return timestamps. Genre counts may include a session in multiple genres. Quest and reward counts are all-time because dated completion data is unavailable in this snapshot. Popularity means recorded sessions, not reader preference or circulation demand.",
     sessions: unavailable.includes("sessions") ? null : sessions.length, completedSessions: unavailable.includes("sessions") ? null : completed, readingMinutes: unavailable.includes("sessions") ? null : minutes, averageReadingMinutes: unavailable.includes("sessions") || !completed ? null : Math.round(minutes / completed),
     uniqueReaders: unavailable.includes("sessions") ? null : unique.size, activeSessionsNow: activeCount,
-    mostUsed: ranked.filter(item => item.sessions > 0).slice(0, 8), leastUsed: ranked.slice(-8).reverse(),
+    mostUsed: ranked.filter(item => item.sessions > 0), leastUsed: [...ranked].sort((a, b) => a.sessions - b.sessions || a.title.localeCompare(b.title)),
     genres: [...genres].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([genre, sessions]) => ({ genre, sessions })),
     dailySessions: [...days].sort((a, b) => a[0].localeCompare(b[0])).map(([day, sessions]) => ({ day, sessions })),
     busiestHours: [...hours].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([hour, sessions]) => ({ hourPHT: hour, sessions })),
