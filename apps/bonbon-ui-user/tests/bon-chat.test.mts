@@ -1,10 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { detectIntent, parseBody, recommendationScore, wantsRecommendation } from '../api/bon-chat.ts';
+import { detectIntent, loadVerifiedReading, parseBody, recommendationScore, validateRecommendations, wantsRecommendation } from '../api/bon-chat.ts';
 
 const catalog = [
   { id: 'blue-lock', title: 'Blue Lock 1', author: 'Muneyuki Kaneshiro', genre: 'Action, Drama, Sports', synopsis: 'A fierce football competition.', availableCopies: 1 },
 ];
+
+test('preserves material and edition metadata without inventing missing volumes', () => {
+  const parsed = parseBody({ message: 'Recommend a manga', context: { catalog: [{ ...catalog[0], bookType: 'Manga', seriesName: 'Blue Lock', originalTitle: 'ブルーロック', availableCopies: -1 }] } });
+  assert.equal(parsed?.context.catalog?.[0].bookType, 'Manga');
+  assert.equal(parsed?.context.catalog?.[0].seriesName, 'Blue Lock');
+  assert.equal(parsed?.context.catalog?.[0].volume, null);
+  assert.equal(parsed?.context.catalog?.[0].availableCopies, -1);
+});
+
+for (const phrase of ['May manga ba na nakakatawa pero maraming action?', 'Gusto ko ng light novel na maganda yung world-building.', 'Recommend books based on my reading history']) {
+  test(`recognizes recommendation intent: ${phrase}`, () => assert.equal(detectIntent(phrase), 'BOOK'));
+}
 
 for (const phrase of [
   'how about some action type of book?',
@@ -33,4 +45,53 @@ test('a relevant unavailable horror title can outrank an unrelated available tit
   const horror = { id: 'jjk-0', title: 'Jujutsu Kaisen 0', author: 'Gege Akutami', genre: 'Horror, Supernatural', synopsis: 'A dark curse story with dangerous spirits.', availableCopies: 0 };
   const adventure = { id: 'one-piece', title: 'One Piece 1', author: 'Eiichiro Oda', genre: 'Adventure', synopsis: 'A bright pirate adventure.', availableCopies: 1 };
   assert.ok(recommendationScore(horror, 'Something darker', [], []) > recommendationScore(adventure, 'Something darker', [], []));
+});
+
+test('unauthenticated requests cannot use reader history', async () => {
+  const reading = await loadVerifiedReading({ headers: {} }, catalog);
+  assert.deepEqual(reading, { history: [], active: [] });
+});
+
+test('semantic validation excludes weak matches and failed explicit requirements', () => {
+  const items = [
+    { id: 'blue-lock', reason: 'Weak mood similarity', fit: 'weak' as const },
+    { id: 'blue-lock', reason: 'Strong action but fails exclusion', fit: 'strong' as const, unmetRequirements: ['no competition'] },
+  ];
+  assert.deepEqual(validateRecommendations(items, catalog, 'A quiet story without competition'), []);
+  assert.equal(validateRecommendations([{ id: 'blue-lock', reason: 'Competition and rivalry', fit: 'strong' }], catalog, 'Competition and rivalry').length, 1);
+});
+
+test('filters invented IDs, unavailable strict matches, repeated series, and the referenced title', () => {
+  const books = [{ ...catalog[0], seriesName: 'Blue Lock' }, { ...catalog[0], id: 'blue-lock-2', title: 'Blue Lock 2', seriesName: 'Blue Lock' }, { ...catalog[0], id: 'other', title: 'Other', seriesName: 'Other', availableCopies: 0 }];
+  const items = books.map((book) => ({ id: book.id, reason: 'Match' })).concat({ id: 'invented', reason: 'Match' });
+  assert.deepEqual(validateRecommendations(items, books, 'Recommend something',).map((item) => item.id), ['blue-lock', 'other']);
+  assert.deepEqual(validateRecommendations(items, books, 'Only show available books').map((item) => item.id), ['blue-lock']);
+  assert.deepEqual(validateRecommendations(items, books, 'What else is like Blue Lock?').map((item) => item.id), ['other']);
+});
+
+test('reader history comes from authenticated activity and verified catalog IDs', async () => {
+  const previousFetch = globalThis.fetch;
+  const previousUrl = process.env.VITE_SUPABASE_URL;
+  const previousKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+  const previousSchema = process.env.VITE_SORA_SCHEMA;
+  process.env.VITE_SUPABASE_URL = 'https://example.invalid';
+  process.env.VITE_SUPABASE_PUBLISHABLE_KEY = 'test-publishable-key';
+  process.env.VITE_SORA_SCHEMA = 'sora_v2';
+  globalThis.fetch = async (input) => {
+    const url = String(input);
+    return new Response(JSON.stringify(url.includes('/auth/v1/user') ? { id: 'verified-reader' } : [
+      { book_id: 'blue-lock', returned_at: '2026-01-01T00:00:00Z' },
+      { book_id: 'invented-id', returned_at: '2026-01-01T00:00:00Z' },
+    ]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  try {
+    const reading = await loadVerifiedReading({ headers: { authorization: 'Bearer test-token' } }, catalog);
+    assert.deepEqual(reading.history, [{ title: 'Blue Lock 1', genre: 'Action, Drama, Sports' }]);
+    assert.deepEqual(reading.active, []);
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousUrl === undefined) delete process.env.VITE_SUPABASE_URL; else process.env.VITE_SUPABASE_URL = previousUrl;
+    if (previousKey === undefined) delete process.env.VITE_SUPABASE_PUBLISHABLE_KEY; else process.env.VITE_SUPABASE_PUBLISHABLE_KEY = previousKey;
+    if (previousSchema === undefined) delete process.env.VITE_SORA_SCHEMA; else process.env.VITE_SORA_SCHEMA = previousSchema;
+  }
 });

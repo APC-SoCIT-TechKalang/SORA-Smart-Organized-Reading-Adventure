@@ -164,13 +164,14 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
       role: message.from === 'bon' ? 'assistant' : 'user',
       content: message.text.slice(0, 300),
     }));
-    const queryWords = trimmed.toLowerCase().match(/[a-z0-9]+/g)?.filter((word) => word.length > 2 && !['book', 'books', 'what', 'which', 'there', 'about', 'should', 'read'].includes(word)) ?? [];
-    const matchingBooks = queryWords.length ? volumes.filter((volume) => {
-      const searchable = `${volume.title} ${volume.author} ${volume.genre} ${volume.synopsis}`.toLowerCase();
-      return queryWords.some((word) => searchable.includes(word));
-    }) : [];
-    const availableBooks = volumes.filter((volume) => volume.copies > 0);
-    const catalogForBon = [...matchingBooks, ...availableBooks.filter((book)=>!matchingBooks.some((match)=>match.id===book.id)), ...volumes.filter((book)=>!matchingBooks.some((match)=>match.id===book.id)&&!availableBooks.some((available)=>available.id===book.id))].slice(0, 30);
+    const recentReaderWords = recentHistory.filter((item) => item.role === 'user').slice(-2).map((item) => item.content).join(' ');
+    const queryWords = `${recentReaderWords} ${trimmed}`.toLowerCase().match(/[a-z0-9]+/g)?.filter((word) => word.length > 2 && !['book', 'books', 'what', 'which', 'there', 'about', 'should', 'read', 'recommend', 'something', 'please', 'with', 'some', 'that', 'have'].includes(word)) ?? [];
+    const catalogForBon = volumes.map((volume, index) => {
+      const title = `${volume.title} ${volume.seriesName ?? ''} ${volume.originalTitle ?? ''}`.toLowerCase();
+      const details = `${volume.genre} ${volume.bookType ?? ''} ${volume.synopsis}`.toLowerCase();
+      const matchScore = queryWords.reduce((score, word) => score + (title.includes(word) ? 5 : 0) + (details.includes(word) ? 2 : 0), 0);
+      return { volume, index, score: matchScore + (volume.copies > 0 ? 1 : 0) };
+    }).sort((a, b) => b.score - a.score || a.index - b.index).slice(0, 30).map((item) => item.volume);
     setMessages((current) => [...current, { id: `u-${crypto.randomUUID()}`, from: 'user', text: trimmed }]);
     setDraft('');
     setThinking(true);
@@ -231,6 +232,10 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
               author: volume.author,
               genre: volume.genre,
               synopsis: volume.synopsis,
+              bookType: volume.bookType,
+              seriesName: volume.seriesName,
+              originalTitle: volume.originalTitle,
+              volume: volume.volume,
               availableCopies: volume.copies,
             })),
           },
@@ -377,7 +382,7 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
             </div>
 
             <div className="bon-chat-footer shrink-0 border-t border-gold/25 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:pb-3">
-              <div className="bon-chat-suggestions flex gap-2 overflow-x-auto px-4 pb-1 pt-3 lg:flex-wrap">
+              <div className="bon-chat-suggestions flex gap-2 overflow-x-auto px-4 pb-1 pt-3">
                 {suggestions.map((suggestion) =>
               <button
                 key={suggestion.label}
