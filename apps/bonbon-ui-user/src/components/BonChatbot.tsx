@@ -76,7 +76,7 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
     if (!open) return;
     let active = true;
     setCatalogRefreshing(true);
-    void refresh().catch(() => {}).finally(() => { if (active) setCatalogRefreshing(false); });
+    void refresh().catch(() => undefined).finally(() => { if (active) setCatalogRefreshing(false); });
     return () => { active = false; };
   }, [open, refresh]);
 
@@ -476,7 +476,7 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
             </div>
 
             <div className="bon-chat-footer shrink-0 border-t border-gold/25 pb-[max(0.75rem,env(safe-area-inset-bottom))] lg:pb-3">
-              <div className="bon-chat-suggestions flex gap-2 overflow-x-auto px-4 pb-1 pt-3 lg:flex-wrap">
+              <div className="bon-chat-suggestions flex gap-2 overflow-x-auto px-4 pb-1 pt-3">
                 {suggestions.map((suggestion) =>
               <button
                 key={suggestion.label}

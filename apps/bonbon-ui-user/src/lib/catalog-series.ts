@@ -38,7 +38,11 @@ export function groupCatalog(volumes: Volume[]): CatalogSeries[] {
   }
   const validSeries = new Set<string>();
   for (const [key, members] of candidates) {
-    if (members.length > 1) validSeries.add(key);
+    const numbers = members.map(item => candidate(item)?.number).filter((number): number is number => number !== null && number !== undefined);
+    // Multiple records for one volume can be distinct editions. Until the UI
+    // presents edition variants explicitly, keep an ambiguous set separate
+    // instead of collapsing two Volume 1 records into one series card.
+    if (numbers.length === members.length && numbers.length > 1 && new Set(numbers).size === numbers.length) validSeries.add(key);
   }
   const groups = new Map<string, CatalogSeries>();
   for (const volume of volumes) {
