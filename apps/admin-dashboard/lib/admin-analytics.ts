@@ -53,7 +53,7 @@ async function allRows<T>(client: SupabaseClient, table: string, select: string,
 
 export async function loadAnalytics(client: SupabaseClient, period: Period) {
   const start = dayStart(period.start).toISOString(), end = dayStart(period.end).toISOString();
-  const [sessions, books, copies, enrollments, redemptions, activeCount] = await Promise.all([
+  const results = await Promise.allSettled([
     allRows<Session>(client, "sessions", "session_id,user_id,copy_id,borrow_date,return_date,session_status", "session_id", query => query.gte("borrow_date", start).lt("borrow_date", end), 20000),
     allRows<Book>(client, "books", "book_id,title,series_name,book_type,book_genre,volume_number,archived_at", "book_id", undefined, 10000),
     allRows<Copy>(client, "book_copies", "copy_id,book_id,copy_status", "copy_id", undefined, 50000),
@@ -61,7 +61,16 @@ export async function loadAnalytics(client: SupabaseClient, period: Period) {
     allRows<Redemption>(client, "redemptions", "redemption_status,reward_id,rewards(reward_name)", "redemption_id", undefined, 20000),
     client.schema("sora_v2").from("sessions").select("session_id", { count: "exact", head: true }).neq("session_status", "CLOSED"),
   ]);
-  if (activeCount.error || activeCount.count === null) throw new Error(`Active session count unavailable: ${activeCount.error?.message ?? "no count"}`);
+  const labels = ["sessions", "books", "copies", "quests", "rewards", "active sessions"];
+  const unavailable = results.flatMap((result, index) => result.status === "rejected" ? [labels[index]] : []);
+  if (results[5].status === "fulfilled" && (results[5].value.error || results[5].value.count === null)) unavailable.push("active sessions");
+  if (unavailable.length === results.length) throw new Error("All analytics sources are unavailable");
+  const sessions = results[0].status === "fulfilled" ? results[0].value as Session[] : [];
+  const books = results[1].status === "fulfilled" ? results[1].value as Book[] : [];
+  const copies = results[2].status === "fulfilled" ? results[2].value as Copy[] : [];
+  const enrollments = results[3].status === "fulfilled" ? results[3].value as Enrollment[] : [];
+  const redemptions = results[4].status === "fulfilled" ? results[4].value as Redemption[] : [];
+  const activeCount = results[5].status === "fulfilled" && !results[5].value.error ? results[5].value.count : null;
   const bookById = new Map(books.map(book => [book.book_id, book]));
   const copyById = new Map(copies.map(copy => [copy.copy_id, copy]));
   const copiesPerBook = new Map<number, number>();
@@ -85,16 +94,16 @@ export async function loadAnalytics(client: SupabaseClient, period: Period) {
   const rewardCounts = new Map<string, number>();
   for (const redemption of redemptions) if (redemption.redemption_status !== "CANCELLED") { const name = redemption.rewards?.reward_name ?? `Reward ${redemption.reward_id}`; rewardCounts.set(name, (rewardCounts.get(name) ?? 0) + 1); }
   return {
-    period: { ...period, timezone: ZONE }, refreshedAt: new Date().toISOString(),
+    period: { ...period, timezone: ZONE }, refreshedAt: new Date().toISOString(), unavailable,
     definitions: "A reading session is a session started in this period. Minutes use completed sessions' borrow/return timestamps. Genre counts may include a session in multiple genres. Quest and reward counts are all-time because dated completion data is unavailable in this snapshot. Popularity means recorded sessions, not reader preference or circulation demand.",
-    sessions: sessions.length, completedSessions: completed, readingMinutes: minutes, averageReadingMinutes: completed ? Math.round(minutes / completed) : null,
-    uniqueReaders: unique.size, activeSessionsNow: activeCount.count,
+    sessions: unavailable.includes("sessions") ? null : sessions.length, completedSessions: unavailable.includes("sessions") ? null : completed, readingMinutes: unavailable.includes("sessions") ? null : minutes, averageReadingMinutes: unavailable.includes("sessions") || !completed ? null : Math.round(minutes / completed),
+    uniqueReaders: unavailable.includes("sessions") ? null : unique.size, activeSessionsNow: activeCount,
     mostUsed: ranked.filter(item => item.sessions > 0).slice(0, 8), leastUsed: ranked.slice(-8).reverse(),
     genres: [...genres].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([genre, sessions]) => ({ genre, sessions })),
     dailySessions: [...days].sort((a, b) => a[0].localeCompare(b[0])).map(([day, sessions]) => ({ day, sessions })),
     busiestHours: [...hours].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([hour, sessions]) => ({ hourPHT: hour, sessions })),
-    inventory: { titles: books.filter(book => !book.archived_at).length, copies: copies.length, onShelf: copies.filter(copy => copy.copy_status === "In-Shelf").length },
-    quests: { enrollments: enrollments.length, completed: enrollments.filter(item => item.quest_status === "COMPLETED").length },
+    inventory: { titles: unavailable.includes("books") ? null : books.filter(book => !book.archived_at).length, copies: unavailable.includes("copies") ? null : copies.length, onShelf: unavailable.includes("copies") ? null : copies.filter(copy => copy.copy_status === "In-Shelf").length },
+    quests: { enrollments: unavailable.includes("quests") ? null : enrollments.length, completed: unavailable.includes("quests") ? null : enrollments.filter(item => item.quest_status === "COMPLETED").length },
     rewards: [...rewardCounts].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name, redemptions]) => ({ name, redemptions })),
   };
 }

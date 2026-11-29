@@ -21,6 +21,8 @@ export function friendlyAdminBonError(error: unknown) {
   const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
   if (message === "Librarian sign-in is required." || message === "Librarian access is required.") return message;
   if (/rate|rest|429/i.test(message)) return "BON is handling several requests right now. Please wait a moment and try again.";
+  if (/provider|analysis took|incomplete AI|verified analytics|not configured/i.test(message)) return message;
+  if (error instanceof TypeError) return "Network connection lost. Check your connection and retry.";
   return "BON could not reach the analytics service. Your dashboard data is safe. Please check your connection and try again.";
 }
 
