@@ -6,7 +6,7 @@ import { CatalogGrid } from '../components/CatalogGrid';
 import { VolumeDrawer } from '../components/VolumeDrawer';
 import { ReaderPageHeading } from '../components/ReaderPageHeading';
 import { useGame } from '../contexts/GameContext';
-import { groupCatalog, matchesCatalogGroup, onShelfVolumes } from '../lib/catalog-series';
+import { groupCatalog, matchesCatalogGroup } from '../lib/catalog-series';
 import { usesReplacementSchema } from '../lib/replacement-library';
 import { formatOf, genreMatches, genreOptions, subjectMatches, subjectOptions } from '../lib/catalog-filters';
 import type { Volume } from '../types/library';
@@ -31,8 +31,7 @@ function savedBrowse(): SavedBrowse {
 }
 
 export function Catalog({ query, onQueryChange, initialLayout }: Props) {
-  const { volumes: libraryVolumes } = useGame();
-  const volumes = useMemo(() => onShelfVolumes(libraryVolumes), [libraryVolumes]);
+  const { volumes, loading, error, refresh } = useGame();
   const groups = useMemo(() => groupCatalog(volumes), [volumes]);
   const formats = useMemo(() => [...new Set(volumes.map(formatOf))].sort((a,b) => { const order = ['Manga','Light Novel','Adult Manga']; return (order.indexOf(a) < 0 ? 99 : order.indexOf(a)) - (order.indexOf(b) < 0 ? 99 : order.indexOf(b)) || a.localeCompare(b); }), [volumes]);
   const genres = useMemo(() => genreOptions(volumes), [volumes]);
@@ -133,7 +132,12 @@ export function Catalog({ query, onQueryChange, initialLayout }: Props) {
           </footer>
         </section>
       </div>, document.body)}
-    {visible.length ? <CatalogGrid items={visible} layout={layout} expandedId={expandedId} onToggle={id => setExpandedId(current => current === id ? null : id)} onSelect={setSelected}/> : <div className="tb-state tb-cut-sm text-center"><BookOpenIcon className="mx-auto h-9 w-9 text-gold"/><h2 className="mt-3 font-display text-xl font-900">No books match these choices</h2><p className="mt-2 text-sm text-umber/60">Try removing a format, genre, subject, or search term.</p><button type="button" onClick={clear} className="tb-button-primary tb-cut-sm mt-4 min-h-11 px-5">Show all books</button></div>}
+    {visible.length ? <CatalogGrid items={visible} layout={layout} expandedId={expandedId} onToggle={id => setExpandedId(current => current === id ? null : id)} onSelect={setSelected}/> : <div className="tb-state tb-cut-sm text-center" role="status">
+      <BookOpenIcon className="mx-auto h-9 w-9 text-gold"/>
+      <h2 className="mt-3 font-display text-xl font-900">{loading ? 'Loading the collection' : error && !volumes.length ? 'The collection could not load' : volumes.length ? 'No books match these choices' : 'No books in the collection yet'}</h2>
+      <p className="mt-2 text-sm text-umber/60">{loading ? 'Your books will appear here shortly.' : error && !volumes.length ? error : volumes.length ? 'Try removing a format, genre, subject, or search term.' : 'Please check back after the library adds its first books.'}</p>
+      {!loading && (error && !volumes.length ? <button type="button" onClick={() => void refresh()} className="tb-button-primary tb-cut-sm mt-4 min-h-11 px-5">Try again</button> : volumes.length > 0 ? <button type="button" onClick={clear} className="tb-button-primary tb-cut-sm mt-4 min-h-11 px-5">Show all books</button> : null)}
+    </div>}
     {pages > 1 && <nav aria-label="Collection pages" className="flex items-center justify-center gap-3 pb-5 text-sm font-700"><button type="button" disabled={page === 1} onClick={() => setPage(page - 1)} className="tb-button-secondary tb-cut-sm min-h-11 px-4 disabled:opacity-40">Previous</button><span>Page {page} of {pages}</span><button type="button" disabled={page === pages} onClick={() => setPage(page + 1)} className="tb-button-secondary tb-cut-sm min-h-11 px-4 disabled:opacity-40">Next</button></nav>}
     <VolumeDrawer volume={selected ? volumes.find(v => v.id === selected.id) ?? null : null} onClose={() => setSelected(null)}/>
   </div>;

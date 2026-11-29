@@ -26,12 +26,6 @@ export function catalogVolumeNumber(volume: Volume): number | null {
   return candidate(volume)?.number ?? (volume.volume > 0 ? volume.volume : null);
 }
 
-// `copies` counts only In-Shelf copies in both live catalog adapters.
-// Keep the full library state for reading history and active borrowed books.
-export function onShelfVolumes(volumes: Volume[]): Volume[] {
-  return volumes.filter(volume => volume.copies > 0);
-}
-
 export function groupCatalog(volumes: Volume[]): CatalogSeries[] {
   const candidates = new Map<string, Volume[]>();
   for (const volume of volumes) {

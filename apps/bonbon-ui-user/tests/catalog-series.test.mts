@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { groupCatalog, matchesCatalogGroup, onShelfVolumes } from '../src/lib/catalog-series.ts';
+import { groupCatalog, matchesCatalogGroup } from '../src/lib/catalog-series.ts';
 
 const book = (id: string, title: string, volume: number, seriesName: string | null = null) => ({
   id, title, volume, seriesName, bookType: 'Manga', author: 'Hiro Mashima', genre: 'Fantasy',
@@ -39,7 +39,7 @@ test('uses numbered titles when a volume number is absent from the record', () =
   assert.equal(matchesCatalogGroup(groups[0], 'Vol. 12'), true);
 });
 
-test('browse hides unavailable and unknown stock before grouping, covering, and searching series', () => {
+test('browse keeps unavailable and unknown stock discoverable while grouping series', () => {
   const library = [
     { ...book('1', 'Fairy Tail, Volume 1', 1, 'Fairy Tail'), copies: 0, coverImage: 'unavailable.jpg' },
     { ...book('2', 'Fairy Tail, Volume 2', 2, 'Fairy Tail'), copies: 1, coverImage: 'available.jpg' },
@@ -48,18 +48,18 @@ test('browse hides unavailable and unknown stock before grouping, covering, and 
     { ...book('5', 'Return cart only', 0), copies: 0 },
     { ...book('6', 'Unknown availability', 0), copies: -1 },
   ];
-  const groups = groupCatalog(onShelfVolumes(library));
-  assert.equal(groups.length, 1);
-  assert.deepEqual(groups[0].volumes.map(volume => volume.id), ['2', '3']);
-  assert.equal(groups[0].cover.id, '2');
+  const groups = groupCatalog(library);
+  assert.equal(groups.length, 4);
+  assert.deepEqual(groups[0].volumes.map(volume => volume.id), ['1', '2', '3']);
+  assert.equal(groups[0].cover.id, '1');
   assert.equal(groups[0].copies, 3);
-  assert.equal(matchesCatalogGroup(groups[0], 'Volume 1'), false);
-  assert.equal(library.length, 6, 'Unavailable books stay in library state for active reading/history');
+  assert.equal(matchesCatalogGroup(groups[0], 'Volume 1'), true);
+  assert.equal(groups.find(group => group.title === 'Unknown availability')?.copies, -1);
 });
 
-test('browse removes the last borrowed copy and restores a title when a copy returns to the shelf', () => {
+test('browse retains a title when its last copy leaves the shelf', () => {
   const original = book('1', 'Solo Story', 0);
-  assert.equal(groupCatalog(onShelfVolumes([original])).length, 1);
-  assert.equal(groupCatalog(onShelfVolumes([{ ...original, copies: 0 }])).length, 0);
-  assert.equal(groupCatalog(onShelfVolumes([{ ...original, copies: 1 }])).length, 1);
+  assert.equal(groupCatalog([original]).length, 1);
+  assert.equal(groupCatalog([{ ...original, copies: 0 }]).length, 1);
+  assert.equal(groupCatalog([{ ...original, copies: 1 }]).length, 1);
 });
