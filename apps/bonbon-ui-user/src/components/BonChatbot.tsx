@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { MessageCircleIcon, SendIcon, XIcon } from 'lucide-react';
 import type { BonMessage, BonWidget, SectionId } from '../types/library';
 import { useGame } from '../contexts/GameContext';
-import { chooseRecommendations, recommendationReason, shortlistCatalogBooks, updateRecommendationState, type BonBook, type RecommendationState } from '../lib/bon-recommendations';
+import { updateRecommendationState, type RecommendationState } from '../lib/bon-recommendations';
 import { supabase } from '../lib/supabase';
 import { usesReplacementSchema } from '../lib/replacement-library';
 import { readBonPayload } from '../lib/bon-response';
@@ -191,64 +191,17 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
       role: message.from === 'bon' ? 'assistant' : 'user',
       content: message.text.slice(0, 300),
     }));
-    const isRecommendation = /recommend|read next|suggest|find|something|looking for|i want|i liked|enjoy|more like|show more|remove |darker|lighter|which of those|only available|manga|novel|funny|family|cooking|short|mystery|fantasy|romance|available|love triangle|female|women|clever|adult characters|violent|completed|similar|sports|cozy/i.test(trimmed);
-    const bookData: BonBook[] = volumes.map(volume => ({ id: volume.id, title: volume.title, seriesName: volume.seriesName, author: volume.author, genre: volume.genre, themes: volume.themes, synopsis: volume.synopsis === 'No description recorded.' ? '' : volume.synopsis, bookType: volume.bookType, volume: volume.volume, availableCopies: volume.copies }));
+    const isRecommendation = /recommend|read next|suggest|find|something|looking for|i want|i liked|enjoy|more like|show more|remove |darker|lighter|which of those|only available|manga|novel|funny|family|cooking|short|mystery|fantasy|romance|available|love triangle|female|women|clever|adult characters|violent|completed|similar|sports|cozy|protagonist|main character|intelligent|smart|genius|lazy|laid[ -]?back|strategic/i.test(trimmed);
     const nextPreferences = isRecommendation ? updateRecommendationState(trimmed, preferencesRef.current, [
       ...lastRecommendationTitles.current,
       ...volumes.map(volume => volume.title),
       ...volumes.map(volume => volume.seriesName || volume.title.replace(/(?:,?\s+(?:vol(?:ume)?\.?|#)\s*\d+|\s+\d+)$/i, '')),
     ]) : preferencesRef.current;
-    const sourceBooks = /which of those/i.test(trimmed) && lastRecommendationIds.current.length ? bookData.filter(book => lastRecommendationIds.current.includes(book.id)) : bookData;
-    const catalogForBon = isRecommendation ? shortlistCatalogBooks(sourceBooks, nextPreferences, 50) : bookData.slice(0, 30);
+    if (isRecommendation) preferencesRef.current = nextPreferences;
     setMessages((current) => [...current, { id: `u-${crypto.randomUUID()}`, from: 'user', text: trimmed }]);
     setDraft('');
     setThinking(true);
     try {
-      if (isRecommendation && session && supabase && catalogForBon.length) {
-        try {
-          const ids = catalogForBon.map(book => book.id);
-          const query = usesReplacementSchema
-            ? supabase.schema('sora_v2').from('book_copies').select('book_id,copy_status').in('book_id', ids)
-            : supabase.from('book_copies').select('book_id,status').in('book_id', ids);
-          const { data, error } = await query;
-          if (error) throw error;
-          const current = new Map<string, number>(ids.map(id => [id, 0]));
-          for (const copy of data ?? []) {
-            const row = copy as Record<string, unknown>;
-            if (usesReplacementSchema ? row.copy_status === 'In-Shelf' : row.status === 'available') {
-              const id = String(row.book_id);
-              current.set(id, (current.get(id) ?? 0) + 1);
-            }
-          }
-          for (const book of catalogForBon) book.availableCopies = current.get(book.id) ?? 0;
-        } catch {
-          for (const book of catalogForBon) book.availableCopies = -1;
-        }
-      }
-      if (isRecommendation) {
-        const { selected, exact } = chooseRecommendations(catalogForBon, nextPreferences);
-        const recommendations: NonNullable<BonMessage['recommendations']> = selected.map(item => ({
-          volumeId: item.book.id,
-          reason: recommendationReason(item),
-          availableCopies: session && item.book.availableCopies >= 0 ? item.book.availableCopies : null,
-        }));
-        const firm = nextPreferences.constraints.filter(item => item.firm).map(item => item.label);
-        const answer = nextPreferences.conflict ? `${nextPreferences.conflict} Choose one format and I will search again.`
-          : !catalogForBon.length ? 'The catalog is still loading. Please try again in a moment.'
-          : !selected.length ? `I could not find a catalog title supported by those details${firm.length ? ` (${firm.join(', ')})` : ''}. Try removing one requirement or ask staff about missing book details.`
-          : exact ? 'These catalog titles fit the details I can verify. Open a card to inspect the book and its current availability.'
-          : `I cannot verify every requirement${firm.length ? ` (${firm.join(', ')})` : ''}. These are the closest catalog alternatives; each card names what I cannot confirm.`;
-        preferencesRef.current = { ...nextPreferences, seenIds: [...nextPreferences.seenIds, ...recommendations.map(item => item.volumeId)].slice(-20) };
-        lastRecommendationIds.current = recommendations.map(item => item.volumeId);
-        lastRecommendationTitles.current = recommendations.flatMap(item => {
-          const volume = volumes.find(candidate => candidate.id === item.volumeId);
-          return volume ? [volume.seriesName || volume.title] : [];
-        });
-        addBonReply(answer, undefined, recommendations);
-        setSuggestions((selected.length ? ['Only available', 'Make it less dark', ...(selected.length > 1 ? ['Show more like the second one'] : [])]
-          : [...(firm.length ? [`Remove ${firm[0]}`] : []), 'Try something funny', 'Reset book preferences']).slice(0, 3).map(label => ({ label })));
-        return;
-      }
       const response = await fetch('/api/bon-chat', {
         method: 'POST',
         headers: {
@@ -299,8 +252,7 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
               availableTitles: volumes.filter((volume) => volume.copies > 0).length,
               availabilityPending: volumes.filter((volume) => volume.copies <= 0).length,
             },
-            recommendationState: nextPreferences,
-            catalog: catalogForBon,
+            ...(isRecommendation ? { recommendationState: nextPreferences } : {}),
           },
         }),
       });
@@ -315,8 +267,8 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
         const reason = typeof value.reason === 'string' ? value.reason.trim().slice(0, 350) : '';
         return volumeId && reason && volumes.some((volume) => volume.id === volumeId) ? [{ volumeId, reason }] : [];
       }).slice(0, 5) : [];
-      if (isRecommendation && payload.recommendationState) {
-        preferencesRef.current = payload.recommendationState as RecommendationState;
+      if (isRecommendation) {
+        preferencesRef.current = { ...nextPreferences, seenIds: [...nextPreferences.seenIds, ...recommendations.map(item => item.volumeId)].slice(-20) };
         lastRecommendationTitles.current = recommendations.flatMap(item => {
           const volume = volumes.find(candidate => candidate.id === item.volumeId);
           return volume ? [volume.seriesName || volume.title] : [];
@@ -355,7 +307,7 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
           .filter((item): item is string => typeof item === 'string' && Boolean(item.trim()))
           .slice(0, 3)
           .map((label) => ({ label }));
-        if (next.length) setSuggestions(next);
+        setSuggestions(next);
       }
     } catch (error) {
       fallbackAnswer(error instanceof Error ? error.message : undefined);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { detectIntent, loadVerifiedReading, parseBody, recommendationScore, validateRecommendations, wantsRecommendation } from '../api/bon-chat.ts';
+import { updateRecommendationState } from '../src/lib/bon-recommendations.ts';
 
 const catalog = [
   { id: 'blue-lock', title: 'Blue Lock 1', author: 'Muneyuki Kaneshiro', genre: 'Action, Drama, Sports', synopsis: 'A fierce football competition.', availableCopies: 1 },
@@ -47,6 +48,20 @@ test('a relevant unavailable horror title can outrank an unrelated available tit
   assert.ok(recommendationScore(horror, 'Something darker', [], []) > recommendationScore(adventure, 'Something darker', [], []));
 });
 
+test('routes character-trait follow-ups to AI and retrieves synonym-rich catalog descriptions', () => {
+  const followUp = parseBody({ message: 'He is lazy, though', history: [
+    { role: 'user', content: 'Recommend a manga with an intelligent protagonist.' },
+  ], context: { section: 'catalog' } });
+  assert.ok(followUp);
+  assert.equal(wantsRecommendation(followUp), true);
+  const relaxedGenius = { id: 'genius', title: 'The Quiet Strategist', author: 'Writer', genre: 'Drama', themes: '', synopsis: 'A brilliant tactician who avoids effort and lets others handle the work.', availableCopies: 0 };
+  const sports = { id: 'sports', title: 'Blue Lock', author: 'Writer', genre: 'Sports, Action', themes: '', synopsis: 'A football tournament about ambitious strikers and fierce competition.', availableCopies: 4 };
+  assert.ok(recommendationScore(relaxedGenius, 'intelligent but lazy protagonist', [], []) > recommendationScore(sports, 'intelligent but lazy protagonist', [], []));
+  const state = updateRecommendationState('Recommend a manga with an intelligent but lazy protagonist.');
+  assert.ok(state.constraints.some((item) => item.key === 'clever-lead'));
+  assert.ok(state.constraints.some((item) => item.key === 'lazy-lead'));
+});
+
 test('unauthenticated requests cannot use reader history', async () => {
   const reading = await loadVerifiedReading({ headers: {} }, catalog);
   assert.deepEqual(reading, { history: [], active: [] });
@@ -59,11 +74,12 @@ test('semantic validation excludes weak matches and failed explicit requirements
   ];
   assert.deepEqual(validateRecommendations(items, catalog, 'A quiet story without competition'), []);
   assert.equal(validateRecommendations([{ id: 'blue-lock', reason: 'Competition and rivalry', fit: 'strong' }], catalog, 'Competition and rivalry').length, 1);
+  assert.deepEqual(validateRecommendations([{ id: 'blue-lock', reason: 'Loose similarity' }], catalog, 'Recommend a book'), []);
 });
 
 test('filters invented IDs, unavailable strict matches, repeated series, and the referenced title', () => {
   const books = [{ ...catalog[0], seriesName: 'Blue Lock' }, { ...catalog[0], id: 'blue-lock-2', title: 'Blue Lock 2', seriesName: 'Blue Lock' }, { ...catalog[0], id: 'other', title: 'Other', seriesName: 'Other', availableCopies: 0 }];
-  const items = books.map((book) => ({ id: book.id, reason: 'Match' })).concat({ id: 'invented', reason: 'Match' });
+  const items = books.map((book) => ({ id: book.id, reason: 'Match', fit: 'strong' as const })).concat({ id: 'invented', reason: 'Match', fit: 'strong' as const });
   assert.deepEqual(validateRecommendations(items, books, 'Recommend something',).map((item) => item.id), ['blue-lock', 'other']);
   assert.deepEqual(validateRecommendations(items, books, 'Only show available books').map((item) => item.id), ['blue-lock']);
   assert.deepEqual(validateRecommendations(items, books, 'What else is like Blue Lock?').map((item) => item.id), ['other']);
