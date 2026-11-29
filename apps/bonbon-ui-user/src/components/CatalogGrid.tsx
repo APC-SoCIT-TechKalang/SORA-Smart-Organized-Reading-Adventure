@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { BookOpenIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, SearchIcon, XIcon } from 'lucide-react';
 import type { Volume } from '../types/library';
@@ -23,6 +23,48 @@ export function CatalogGrid({ items, layout, expandedId, onToggle, onSelect }: C
   const gridRef = useRef<HTMLUListElement>(null);
   const [columns, setColumns] = useState(2);
   const reducedMotion = useReducedMotion();
+  const pendingOpen = useRef<string | null>(null);
+  const pendingReturn = useRef(false);
+  const origin = useRef<{ button: HTMLButtonElement; scrollY: number } | null>(null);
+  const handleToggle = (id: string, button: HTMLButtonElement) => {
+    pendingReturn.current = false;
+    if (expandedId === id) {
+      pendingOpen.current = null;
+    } else {
+      origin.current = { button, scrollY: window.scrollY };
+      pendingOpen.current = id;
+    }
+    onToggle(id);
+  };
+  const handleClose = (id: string) => {
+    pendingOpen.current = null;
+    pendingReturn.current = true;
+    onToggle(id);
+  };
+  useLayoutEffect(() => {
+    if (expandedId && pendingOpen.current === expandedId) {
+      const panel = document.getElementById(`catalog-${encodeURIComponent(expandedId)}`);
+      if (!panel) return;
+      const frame = requestAnimationFrame(() => {
+        if (pendingOpen.current !== expandedId) return;
+        const header = document.querySelector<HTMLElement>('.tb-hud');
+        panel.style.scrollMarginTop = `${Math.max(0, header?.getBoundingClientRect().bottom ?? 0) + 16}px`;
+        panel.scrollIntoView({ behavior: reducedMotion ? 'instant' : 'smooth', block: 'start' });
+        pendingOpen.current = null;
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+    if (!expandedId && pendingReturn.current && origin.current) {
+      const { button, scrollY } = origin.current;
+      const frame = requestAnimationFrame(() => {
+        if (!pendingReturn.current) return;
+        if (button.isConnected) button.focus({ preventScroll: true });
+        window.scrollTo({ top: scrollY, behavior: reducedMotion ? 'instant' : 'smooth' });
+        pendingReturn.current = false;
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [expandedId, items, layout, columns, reducedMotion]);
   useEffect(() => {
     const element = gridRef.current;
     if (!element || layout !== 'grid') return;
@@ -40,7 +82,7 @@ export function CatalogGrid({ items, layout, expandedId, onToggle, onSelect }: C
     void borrow(id);
   };
   const actionLabel = (volume: Volume) => !session ? 'Sign in to read' : isBorrowed(volume.id) ? 'On your shelf' : volume.copies > 0 ? 'Start reading' : 'Ask staff';
-  const panel = (group: CatalogSeries) => <VolumePanel key={group.id} group={group} onClose={() => onToggle(group.id)} onSelect={onSelect} onStart={startReading} actionLabel={actionLabel} busy={busy} isBorrowed={isBorrowed} session={!!session} />;
+  const panel = (group: CatalogSeries) => <VolumePanel key={group.id} group={group} onClose={() => handleClose(group.id)} onSelect={onSelect} onStart={startReading} actionLabel={actionLabel} busy={busy} isBorrowed={isBorrowed} session={!!session} />;
 
   if (!items.length) return <div className="tb-state tb-cut-sm"><BookOpenIcon aria-hidden="true" className="mx-auto h-8 w-8 text-gold" /><h3 className="mt-3 font-display text-lg font-800 text-umber">No matching books</h3><p className="mx-auto mt-2 max-w-md text-sm font-600 leading-6 text-umber/60">Try a different title, author, genre, or clear your filters.</p></div>;
 
@@ -48,7 +90,7 @@ export function CatalogGrid({ items, layout, expandedId, onToggle, onSelect }: C
     const series = group.volumes.length > 1;
     const expanded = expandedId === group.id;
     const panelId = `catalog-${encodeURIComponent(group.id)}`;
-    const button = <button type="button" onClick={() => series ? onToggle(group.id) : onSelect(group.cover)} aria-expanded={series ? expanded : undefined} aria-controls={series ? panelId : undefined} className={`min-w-0 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold ${compact ? 'grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3' : ''}`}>
+    const button = <button type="button" onClick={event => series ? handleToggle(group.id, event.currentTarget) : onSelect(group.cover)} aria-expanded={series ? expanded : undefined} aria-controls={series ? panelId : undefined} className={`min-w-0 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold ${compact ? 'grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3' : ''}`}>
       <Cover volume={group.cover} compact={compact} showStatus={!series} />
       <span className={compact ? 'min-w-0' : 'block min-w-0'}><span className="reader-card-title">{group.title}</span>
         <span className="reader-card-author">{group.author || 'Author not recorded'}</span>
@@ -57,7 +99,7 @@ export function CatalogGrid({ items, layout, expandedId, onToggle, onSelect }: C
       </span>
     </button>;
     const action = series
-      ? <button type="button" onClick={() => onToggle(group.id)} aria-expanded={expanded} aria-controls={panelId} className="tb-button-secondary tb-cut-sm min-h-10 px-2 text-[10px] uppercase tracking-[.08em] focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold sm:text-[11px]">{expanded ? 'Hide Volumes' : `View Volumes (${group.volumes.length})`}<ChevronDownIcon aria-hidden="true" className={`h-3.5 w-3.5 transition-transform ${expanded ? 'rotate-180' : ''}`} /></button>
+      ? <button type="button" onClick={event => handleToggle(group.id, event.currentTarget)} aria-expanded={expanded} aria-controls={panelId} className="tb-button-secondary tb-cut-sm min-h-10 px-2 text-[10px] uppercase tracking-[.08em] focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold sm:text-[11px]">{expanded ? 'Hide Volumes' : `View Volumes (${group.volumes.length})`}<ChevronDownIcon aria-hidden="true" className={`h-3.5 w-3.5 transition-transform ${expanded ? 'rotate-180' : ''}`} /></button>
       : !(session && group.cover.copies <= 0) && <button type="button" disabled={busy || isBorrowed(group.cover.id)} onClick={() => startReading(group.cover.id)} className="tb-button-secondary tb-cut-sm min-h-10 px-2 text-[10px] uppercase tracking-[.08em] sm:text-[11px]"><BookOpenIcon aria-hidden="true" className="h-3.5 w-3.5 text-gold" />{actionLabel(group.cover)}</button>;
     if (compact) return <li className={`tb-list-row grid grid-cols-1 items-center gap-3 border-b border-gold/20 px-3 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-4 sm:px-4 ${expanded ? 'bg-sun/10 ring-1 ring-inset ring-gold/60' : ''}`}>{button}{action}</li>;
     return <motion.li initial={reducedMotion ? false : { opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reducedMotion ? 0 : .28, delay: Math.min(index * .035, .2) }} className={`tb-book-card group flex min-w-0 flex-col ${expanded ? 'rounded-xl ring-2 ring-gold ring-offset-2 ring-offset-transparent' : ''}`}>{button}{action && <div className="mt-auto pt-3 [&>button]:w-full">{action}</div>}</motion.li>;
