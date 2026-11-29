@@ -26,6 +26,8 @@ const prompts = [
   'Recommend something like Blue Lock for its intense competition. Exclude Blue Lock itself.',
   'Which first volume of an available fantasy series should a new reader start with?',
   'Gusto ko ng emotional manga about friendship, pero hindi horror. No spoilers please.',
+  'Recommend a manga with an intelligent but lazy protagonist.',
+  'I want a manga with a strong female protagonist, not just a female side character.',
 ];
 let history = [];
 const selected = process.env.BON_LIVE_FOCUS ? prompts.filter((_, index) => process.env.BON_LIVE_FOCUS.split(',').includes(String(index + 1))) : prompts;
