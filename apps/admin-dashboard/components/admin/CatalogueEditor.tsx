@@ -7,6 +7,7 @@ import { errorMessage } from "../../lib/supabase";
 import { printBookLabels } from "./BookBarcodeLabels";
 import { EditCopyLocation, EditOneCopy, RegisterCopy } from "./EditCopyLocation";
 import { EditBookCover } from "./EditBookCover";
+import { BulkEditVolumes } from "./BulkEditVolumes";
 import { InventoryAlerts } from "./InventoryAlerts";
 import { ReturnCartStation } from "./ReturnCartStation";
 import { projectCopy, type Book, type Copy } from "./dashboard-data";
@@ -222,7 +223,7 @@ export function CatalogueEditor({ revision, run, setDrawer, setBulkDrawer, shelv
       {!pending && !result.error && !rows.length && <p className="px-4 py-8 text-center text-sm text-[#745842]">No records match this view and its filters.</p>}
       <Pagination page={page} size={size} count={count} setPage={setPage} busy={pending} setSize={value => { setSize(value); setPage(1); }} />
     </section>
-    {selection && !action && <DetailsDrawer key={selection.bookId ?? selection.group} selection={selection} revision={revision} close={closeDetails} onAction={setAction} />}
+    {selection && !action && <DetailsDrawer key={selection.bookId ?? selection.group} selection={selection} revision={revision} close={closeDetails} onAction={setAction} run={run} />}
     {action?.kind === "edit" && <EditBookCover book={action.book} close={closeAction} run={run} />}
     {action?.kind === "register" && <RegisterCopy book={action.book} close={closeAction} run={run} />}
     {action?.kind === "bulk" && <BulkCopies book={action.book} close={closeAction} run={run} />}
@@ -295,25 +296,39 @@ function CoverThumbnail({ url }: { url: string }) {
   return <img src={sized} alt="" loading="lazy" decoding="async" width={40} height={56} onError={() => setFailed(true)} className="catalogue-thumb" />;
 }
 
-function DetailsDrawer({ selection, revision, close, onAction }: {
-  selection: Selection; revision: number; close: () => void; onAction: (action: Action) => void;
+function DetailsDrawer({ selection, revision, close, onAction, run }: {
+  selection: Selection; revision: number; close: () => void; onAction: (action: Action) => void; run: Run;
 }) {
   const [page, setPage] = useState(1);
   const [currentVolume, setCurrentVolume] = useState<number | null>(null);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [bulkOpen, setBulkOpen] = useState(false);
   const load = useCallback((signal: AbortSignal) => {
     void revision;
     return readCatalogueVolumes(selection.group, page, signal, selection.bookId);
   }, [selection.group, selection.bookId, page, revision]);
   const result = useResource(load);
   const rows = result.data?.rows ?? [];
+  const pageIds = rows.map(volume => volume.book.book_id);
+  const allPageSelected = pageIds.length > 0 && pageIds.every(id => selectedIds.includes(id));
+  const toggleVolume = (id: number) => setSelectedIds(current => current.includes(id) ? current.filter(item => item !== id) : [...current, id]);
   return <CatalogueDialog title={selection.title} close={close}>
     <RequestFeedback {...result} />
+    {!selection.bookId && rows.length > 0 && <div className="flex flex-wrap items-center gap-3 border-b border-[#e8dbce] bg-[#fffaf2] px-4 py-3 text-xs">
+      <label className="flex items-center gap-2 font-semibold"><input type="checkbox" checked={allPageSelected} onChange={() => setSelectedIds(current => allPageSelected ? current.filter(id => !pageIds.includes(id)) : [...new Set([...current, ...pageIds])])} /> Select all on this page</label>
+      <span aria-live="polite">{selectedIds.length} selected</span>
+      <button type="button" className="catalogue-control" disabled={!selectedIds.length || selectedIds.length > 100} onClick={() => setBulkOpen(true)}>Bulk edit selected</button>
+      {selectedIds.length > 100 && <span>Choose at most 100 volumes.</span>}
+      {selectedIds.length > 0 && <button type="button" className="catalogue-control" onClick={() => setSelectedIds([])}>Clear selection</button>}
+    </div>}
     {!result.loading && !result.error && !rows.length && <p className="p-4 text-sm">This title is no longer in the catalog.</p>}
     {rows.map(volume => <VolumeRow key={volume.book.book_id} volume={volume}
       open={currentVolume === volume.book.book_id || result.data?.count === 1}
       onToggle={() => setCurrentVolume(current => current === volume.book.book_id ? null : volume.book.book_id)}
-      single={result.data?.count === 1} onAction={onAction} revision={revision} />)}
+      single={result.data?.count === 1} onAction={onAction} revision={revision}
+      selected={selectedIds.includes(volume.book.book_id)} onSelect={() => toggleVolume(volume.book.book_id)} selectable={!selection.bookId} />)}
     {(result.data?.count ?? 0) > 25 && <Pagination page={page} size={25} count={result.data!.count} setPage={setPage} busy={result.loading} />}
+    {bulkOpen && <BulkEditVolumes ids={selectedIds} title={selection.title} run={run} close={() => setBulkOpen(false)} done={() => { setSelectedIds([]); void result.retry(); }} />}
   </CatalogueDialog>;
 }
 
@@ -350,9 +365,10 @@ function CatalogueDialog({ title, close, children }: { title: string; close: () 
   </dialog>, document.body);
 }
 
-function VolumeRow({ volume, open, onToggle, single, onAction, revision }: {
+function VolumeRow({ volume, open, onToggle, single, onAction, revision, selected, onSelect, selectable }: {
   volume: VolumeDetail; open: boolean; onToggle: () => void;
   single: boolean; onAction: (action: Action) => void; revision: number;
+  selected: boolean; onSelect: () => void; selectable: boolean;
 }) {
   const { book, copies, reads, number } = volume;
   const detailsId = `catalogue-volume-${book.book_id}`;
@@ -364,6 +380,7 @@ function VolumeRow({ volume, open, onToggle, single, onAction, revision }: {
     ["Contributors", volume.contributors], ["Format", volume.format],
   ] as const;
   return <article className="border-b border-[#e8dbce] p-4">
+    {selectable && <label className="mb-2 flex items-center gap-2 text-xs font-semibold"><input type="checkbox" checked={selected} onChange={onSelect} /> Select {number !== null ? `volume ${number}` : book.title}</label>}
     {single ? <h3 className="text-sm font-semibold">{book.title}</h3> :
       <button type="button" aria-expanded={open} aria-controls={detailsId} onClick={onToggle} className="flex w-full items-start justify-between gap-2 text-left text-sm font-semibold">
         <span>{number !== null ? `Vol. ${number} · ` : ""}{book.title}</span><ChevronRight size={16} className={`shrink-0 ${open ? "rotate-90" : ""}`} aria-hidden="true" />
