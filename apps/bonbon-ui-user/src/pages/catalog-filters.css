@@ -1,3 +1,48 @@
+.catalog-discovery {
+  position: relative;
+  padding: clamp(1.1rem, 2vw, 1.55rem);
+  background: linear-gradient(120deg, #fffaf1 0%, #fffdf8 55%, #f8ebd5 100%);
+  box-shadow: 0 12px 32px #56361b14;
+}
+
+.catalog-discovery-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(18rem, min(42%, 30rem));
+  align-items: center;
+  gap: 1.25rem;
+}
+
+.catalog-discovery-intro { min-width: 0; }
+.catalog-discovery-eyebrow { margin: 0 0 .35rem; color: #a9571c; font-size: .68rem; font-weight: 850; letter-spacing: .16em; text-transform: uppercase; }
+.catalog-discovery-title { display: block; color: #4d301f; font: 800 clamp(1.15rem, 1.65vw, 1.45rem)/1.25 Cinzel, Georgia, serif; }
+.catalog-discovery-intro p:last-child { margin: .3rem 0 0; color: #8b705b; font-size: .83rem; }
+.catalog-discovery-search-wrap { position: relative; min-width: 0; }
+.catalog-discovery-search.tb-input { display: flex; align-items: center; gap: .65rem; min-height: 3rem; padding: 0 .85rem; border-radius: .8rem; background: #fffdf9; }
+.catalog-discovery-search:focus-within { border-color: #c58239; box-shadow: 0 0 0 3px #e8ae5c38; }
+.catalog-discovery-search input { min-height: 2.9rem; }
+.catalog-discovery-search button { display: grid; flex: none; place-items: center; width: 1.8rem; height: 1.8rem; border-radius: 50%; color: #8c5330; }
+.catalog-discovery-search button:hover { background: #f7e8d1; }
+.catalog-discovery-suggestions { position: absolute; z-index: 20; top: calc(100% + .4rem); right: 0; left: 0; max-height: 18rem; overflow-y: auto; box-shadow: 0 18px 38px #4b2e1c2b; }
+.catalog-discovery-options { display: flex; flex-wrap: wrap; gap: .85rem 1.8rem; margin-top: 1rem; padding-top: .9rem; border-top: 1px solid #e9d8bc; }
+.catalog-discovery-option { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem .8rem; }
+.catalog-discovery-option p { margin: 0; color: #927258; font-size: .69rem; font-weight: 850; letter-spacing: .12em; text-transform: uppercase; }
+.catalog-discovery-option > div { display: flex; flex-wrap: wrap; gap: .4rem; }
+.catalog-discovery-option button { min-height: 2.3rem; padding: .4rem .85rem; border: 1px solid #e7cba2; border-radius: 999px; color: #63412d; background: #fffdf9; font-size: .75rem; font-weight: 800; transition: background .16s, border-color .16s, transform .16s; }
+.catalog-discovery-option button:hover { border-color: #bd874d; background: #fff0d8; transform: translateY(-1px); }
+.catalog-discovery-option button.is-active { border-color: #9b3819; color: #fff8ed; background: #9b3819; }
+.catalog-discovery-option button:focus-visible, .catalog-discovery-search button:focus-visible { outline: 3px solid #e4a54f; outline-offset: 2px; }
+
+@media (max-width: 800px) {
+  .catalog-discovery-top { grid-template-columns: 1fr; gap: .9rem; }
+  .catalog-discovery-search-wrap { max-width: 36rem; }
+}
+
+@media (max-width: 580px) {
+  .catalog-discovery { padding: 1rem; }
+  .catalog-discovery-search-wrap { max-width: none; }
+  .catalog-discovery-option { align-items: flex-start; flex-direction: column; }
+}
+
 .catalog-filter-overlay {
   position: fixed;
   z-index: 200;
