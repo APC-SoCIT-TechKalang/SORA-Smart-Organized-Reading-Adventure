@@ -1,13 +1,11 @@
 "use client";
 import { useState } from 'react';
-import { database } from '../../lib/supabase';
+import { database, staffLookup } from '../../lib/supabase';
 
 export async function findEditionCovers(isbn: string): Promise<string[]> {
   const { data: { session } } = await database().auth.getSession();
   if (!session) throw new Error('Sign in as a librarian to find covers.');
-  const response = await fetch('/api/catalog/lookup', { method: 'POST', headers: {
-    'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}`,
-  }, body: JSON.stringify({ isbn, action: 'find-cover', useAi: false }) });
+  const response = await staffLookup({ isbn, action: "find-cover", useAi: false });
   const result = await response.json() as { coverCandidates?: string[]; error?: string };
   if (!response.ok) throw new Error(result.error || 'Cover search is temporarily unavailable.');
   return result.coverCandidates ?? [];

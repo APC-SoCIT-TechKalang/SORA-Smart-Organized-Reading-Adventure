@@ -700,11 +700,12 @@ export async function POST(request: NextRequest) {
     });
     const replacementSchema = process.env.NEXT_PUBLIC_SORA_SCHEMA !== "public";
     const replacementClient = client.schema("sora_v2");
-    const { data: authenticated, error: userError } = await client.auth.getUser();
+    const token = authorization.replace(/^Bearer\s+/i, '');
+    const { data: authenticated, error: userError } = await client.auth.getUser(token);
     if (userError)
       return NextResponse.json(
-        { error: "Your staff session has expired." },
-        { status: 401 },
+        { error: userError.status && userError.status >= 500 ? "Staff authentication is temporarily unavailable. Please retry." : "Your staff session could not be verified. Please sign in again." },
+        { status: userError.status && userError.status >= 500 ? 503 : 401 },
       );
     const { data: isAdmin, error: roleError } = replacementSchema
       ? await replacementClient.rpc("is_librarian")

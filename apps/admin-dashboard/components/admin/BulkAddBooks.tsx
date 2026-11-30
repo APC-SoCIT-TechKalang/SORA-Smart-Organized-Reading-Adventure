@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { BookOpen, Download, LoaderCircle, Pencil, Plus, Printer, ScanLine, Trash2, Upload, X } from "lucide-react";
-import { database } from "../../lib/supabase";
+import { database, staffLookup } from "../../lib/supabase";
 import { updateCatalogIdentity } from "../../lib/catalog-title";
 import { normalizeAgeRating } from "../../lib/age-rating";
 import type { Shelf } from "./dashboard-data";
@@ -81,10 +81,10 @@ export function BulkAddBooks({ data, close, run }:Props) {
 
   const loadText=async(text:string)=>{setError("");setBusy(true);const version=++queueVersion.current;try{await checkCatalog(parseBookBatch(text).map(row=>({...row,queueId:crypto.randomUUID()})),version);setVisibleCount(100);setSelectedIds([]);requestIds.current=[];importedLookups.current.clear();autoImportPaused.current=false;setLookupFailures({});}catch(cause){setError(cause instanceof Error?cause.message:"Could not read the import.");}finally{setBusy(false);}};
 
-  const fetchIsbn=async(isbn:string,token:string,quantity=1,forceAi=false):Promise<BulkBookRow>=>{
+  const fetchIsbn=async(isbn:string,_token:string,quantity=1,forceAi=false):Promise<BulkBookRow>=>{
     let response:Response;
     for(let attempt=0;;attempt++){
-      response=await fetch("/api/catalog/lookup",{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`},body:JSON.stringify({isbn,useAi:true,forceAi})});
+      response=await staffLookup({isbn,useAi:true,forceAi});
       if(attempt>=1||![429,502,503,504].includes(response.status))break;
       await response.body?.cancel();
       await new Promise(resolve=>setTimeout(resolve,1000+Math.random()*500));
