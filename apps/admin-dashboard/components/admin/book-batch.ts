@@ -1,6 +1,8 @@
 import { normalizeAgeRating } from "../../lib/age-rating.ts";
+import { genreNeedsReview, normalizeGenreLabels } from "../../../../shared/catalog-genres.ts";
 
 export type BulkBookRow = {
+  queueId?: string;
   isbn: string;
   title: string;
   author: string;
@@ -25,14 +27,21 @@ export type BulkBookRow = {
   condition_notes?: string;
   acquisition_date?: string;
   existingBookId?: number;
+  reviewReasons?: string[];
+  reviewed?: boolean;
+  metadataValidated?: boolean;
 };
+
+export function removeQueuedRows(rows: BulkBookRow[], ids: ReadonlySet<string>) {
+  return rows.filter(row => !row.queueId || !ids.has(row.queueId));
+}
 
 export const emptyBulkRow = (): BulkBookRow => ({
   isbn: "", title: "", author: "", original_title: "", romanized_title: "",
   contributors: "", series_name: "", volume_number: "", publisher: "",
   publication_date: "", imprint: "", genre: "", tags: "", demographic: "",
   description: "", format: "Physical",
-  book_type: "Manga", age_rating: "", shelf_location: "",
+  book_type: "", age_rating: "", shelf_location: "",
   quantity: 1,
 });
 
@@ -86,11 +95,12 @@ export function parseBookBatch(text: string): BulkBookRow[] {
       publisher: column(record, "publisher"),
       publication_date: column(record, "publicationdate"),
       imprint: column(record, "imprint"),
-      genre: column(record, "genre"), tags: column(record, "tags", "themes"),
+      genre: normalizeGenreLabels(column(record, "genre")).join(", "), tags: column(record, "tags", "themes"),
+      reviewReasons: genreNeedsReview(column(record, "genre")) ? ["genre"] : [],
       demographic: column(record, "demographic"),
       description: column(record, "description", "synopsis"),
       format: column(record, "format") || "Physical",
-      book_type: column(record, "booktype") || "Manga",
+      book_type: column(record, "booktype"),
       age_rating: normalizeAgeRating(column(record, "agerating")),
       shelf_location: column(record, "shelf", "shelflocation"),
       quantity: quantity === "" ? 1 : Number(quantity),
@@ -110,20 +120,23 @@ export function bulkRowError(row: BulkBookRow) {
   if (!/^Shelf A[1-5]$/.test(row.shelf_location)) return "Select a shelf.";
   if (!row.existingBookId && !row.title.trim()) return "Title is required.";
   if (!row.existingBookId && row.author.trim().split(/\s+/).length < 2) return "Author first and last name are required.";
-  if (!row.existingBookId && !row.genre.trim()) return "Genre is required.";
+  if (!row.existingBookId && !cleanBookGenres(row.genre).length) return "Choose a meaningful genre; source identifiers and material types are not genres.";
   if (!row.existingBookId && !["0", "13", "16"].includes(row.age_rating)) return "Choose Everyone, Teen, or Older Teen.";
   if (!row.existingBookId && !["Manga", "Light Novel", "Adult Manga"].includes(row.book_type)) return "Choose a book type.";
+  if (row.reviewReasons?.length && !row.reviewed) return `Review ${row.reviewReasons.join(", ")} and confirm the metadata.`;
   return "";
 }
 
 export function normalizeBookIsbn(input: string) {
-  return input.toUpperCase().replace(/[\s-]/g, "");
+  const value = input.toUpperCase().replace(/[\s-]/g, "");
+  if (!/^\d{9}[\dX]$/.test(value) || !validBookIsbn(value)) return value;
+  const prefix = `978${value.slice(0, 9)}`;
+  const sum = [...prefix].reduce((total, digit, index) => total + Number(digit) * (index % 2 ? 3 : 1), 0);
+  return `${prefix}${(10 - sum % 10) % 10}`;
 }
 
 export function cleanBookGenres(input: string) {
-  return [...new Set(input.split(",")
-    .map(value => value.trim())
-    .filter(value => value && !/^(collectionid|subjectid|source):/i.test(value)))];
+  return normalizeGenreLabels(input);
 }
 
 export function catalogGenreSummary(input: string, limit = 100) {
@@ -148,7 +161,7 @@ export const bookImportTemplate = [
 export function fillRepeatedBooks(rows: BulkBookRow[]) {
   const firstByIsbn = new Map<string, BulkBookRow>();
   return rows.map(row => {
-    const isbn = row.isbn.toUpperCase().replace(/[\s-]/g, "");
+    const isbn = normalizeBookIsbn(row.isbn);
     const first = firstByIsbn.get(isbn);
     if (first && validBookIsbn(row.isbn)) return {
       ...row,

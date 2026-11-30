@@ -1,8 +1,9 @@
 import { database, readReplacementRows } from "../../lib/supabase";
+import { normalizeGenreLabels } from '../../../../shared/catalog-genres';
 
 export type Book = { book_id: number; title: string; series_name?: string | null; author: string | null; author_firstname: string; author_lastname: string; original_title: string | null; romanized_title: string | null; isbn: string | null; volume_number: number | null; publisher: string | null; publication_date: string | null; imprint: string | null; book_type: string; description: string | null; age_rating: number; demographic: string | null; themes: string | null; cover_image_url: string | null; acquisition_status: string; book_genres: { genre: string }[]; book_copies: { copy_id: number; status: string; identifier_value: string }[] };
 export type Copy = { copy_id: number; book_id: number; copy_number: number; identifier_value: string; status: string; condition_notes: string | null; shelf_location: string | null; shelf_id: number | null; returned_to_cart_at: string | null };
-export type Reader = { user_id: string; first_name: string; last_name: string; birthday: string | null; is_active: boolean; roles: { name: string } | null };
+export type Reader = { user_id: string; first_name: string; last_name: string; birthday: string | null; membership_type?: string | null; is_active: boolean; roles: { name: string } | null };
 export type LibraryCard = { librarycard_id: string; user_id: string; librarycard_rfid: string | null; is_active: boolean; deactivated_at: string | null };
 export type MemberAccount = { user_id: string; membership_label: string; remaining_minutes: number | null; status: string; expires_at: string | null };
 export type Visit = { visit_id: number; user_id: string | null; checked_in_at: string; scheduled_end_at: string | null; session_status: string; status: string };
@@ -55,7 +56,7 @@ export function projectBook(book: ReplacementBook): Book {
     publisher:book.publisher, publication_date:book.publication_date, imprint:book.imprint, book_type:book.book_type,
     description:book.book_description, age_rating:book.age_rating, demographic:book.demographic, themes:book.themes,
     cover_image_url: book.coverimage_url, acquisition_status: "IN_LIBRARY",
-    book_genres: book.book_genre ? [{ genre: book.book_genre }] : [],
+    book_genres: normalizeGenreLabels(book.book_genre ?? '').map(genre => ({ genre })),
     book_copies: (book.book_copies ?? []).map(copy => ({ copy_id:copy.copy_id, status:status(copy.copy_status), identifier_value:copy.barcode })),
   };
 }
@@ -89,7 +90,7 @@ async function loadFixedDashboardData(): Promise<DashboardData> {
   const copyBooks = new Map(rawCopies.map(copy => [copy.copy_id, copy.book_id]));
   const books = rawBooks.map(projectBook);
   const copies = rawCopies.map(projectCopy);
-  const readers: Reader[] = rawReaders.map(reader => ({ user_id:reader.id, first_name:reader.first_name, last_name:reader.last_name, birthday:reader.birthdate, is_active:reader.is_active, roles:{ name:reader.user_role === "Librarian" ? "admin" : "reader" } }));
+  const readers: Reader[] = rawReaders.map(reader => ({ user_id:reader.id, first_name:reader.first_name, last_name:reader.last_name, birthday:reader.birthdate, membership_type:reader.membership_type, is_active:reader.is_active, roles:{ name:reader.user_role === "Librarian" ? "admin" : "reader" } }));
   const libraryCards: LibraryCard[] = rawLibraryCards.map(card => ({ librarycard_id:card.librarycard_id, user_id:card.user_id, librarycard_rfid:card.librarycard_rfid, is_active:card.is_active, deactivated_at:card.deactivated_at }));
   // UI compatibility projection; membership data now lives in each users row.
   const memberAccounts: MemberAccount[] = rawReaders.filter(item => item.membership_status !== "INACTIVE").map(item => ({ user_id:item.id, membership_label:item.membership_type ?? "Membership", remaining_minutes:item.remaining_minutes, status:item.membership_status, expires_at:item.membership_expires_at }));

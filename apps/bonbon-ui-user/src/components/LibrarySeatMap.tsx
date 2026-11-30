@@ -1,5 +1,5 @@
 import { Armchair, Check, DoorOpen, Leaf, LockKeyhole, MoveRight } from 'lucide-react';
-import type { CSSProperties } from 'react';
+import { useState, type CSSProperties } from 'react';
 import './library-seat-map.css';
 
 export type LibrarySeat = { seat_id: number; seat_number: number; seat_area: string; seat_status: string };
@@ -19,6 +19,7 @@ export function LibrarySeatMap({ seats, selectedId, ownSeatId, heldSeatId, disab
   seats: LibrarySeat[]; selectedId: number | null; ownSeatId?: number; heldSeatId?: number;
   disabled: boolean; onSelect: (id: number) => void;
 }) {
+  const [mobileView, setMobileView] = useState<'list' | 'map'>('list');
   const preview = seats.length === 0;
   const renderSeat = (seat: LibrarySeat, index: number, inactive = false) => {
     const own = seat.seat_id === ownSeatId || seat.seat_id === heldSeatId;
@@ -45,8 +46,24 @@ export function LibrarySeatMap({ seats, selectedId, ownSeatId, heldSeatId, disab
     <div className="library-map-topline"><div><span className="library-map-kicker">Find your reading spot</span><h3>Reading lounge</h3></div>
       <span className="library-live"><span />{preview ? 'Map preview' : `${seats.filter(seat => seat.seat_status === 'AVAILABLE').length} of ${seats.length} available`}</span></div>
     <div className="library-map-legend" aria-label="Seat status legend"><span><i className="legend-available" />Available</span><span><i className="legend-selected" />Selected</span><span><i className="legend-own" />Your seat</span><span><i className="legend-occupied" />Unavailable</span></div>
+    <div className="library-mobile-view-switch" role="group" aria-label="Seat view">
+      <button type="button" aria-pressed={mobileView === 'list'} onClick={() => setMobileView('list')}>Seat list</button>
+      <button type="button" aria-pressed={mobileView === 'map'} onClick={() => setMobileView('map')}>Floor plan</button>
+    </div>
+    <div className={`library-mobile-seat-list${mobileView === 'map' ? ' is-hidden' : ''}`}>
+      {(Object.keys(areas) as Zone[]).map(zone => {
+        const assigned = seats.filter(seat => zoneFor(seat) === zone).sort((a, b) => a.seat_number - b.seat_number);
+        const zoneItems = preview ? areas[zone].numbers.map(number => ({ seat_id: -number, seat_number: number, seat_area: areas[zone].name, seat_status: 'UNCONFIGURED' })) : assigned;
+        if (!zoneItems.length) return null;
+        return <div className="library-mobile-seat-zone" key={zone}>
+          <h4>{areas[zone].name}</h4>
+          <div>{zoneItems.map((seat, index) => renderSeat(seat, index, preview))}</div>
+        </div>;
+      })}
+      {extra.length > 0 && <div className="library-mobile-seat-zone"><h4>Other seating</h4><div>{extra.map((seat, index) => renderSeat(seat, index))}</div></div>}
+    </div>
     <p className="library-map-scroll-hint">Scroll sideways to explore the whole lounge <MoveRight size={13} aria-hidden="true" /></p>
-    <div className="library-map-scroll" tabIndex={0} aria-label="Scrollable library floor plan">
+    <div className={`library-map-scroll${mobileView === 'list' ? ' library-map-mobile-hidden' : ''}`} tabIndex={mobileView === 'map' ? 0 : undefined} aria-label="Scrollable library floor plan">
       <div className="library-floor-plan">
         <div className="library-main-room">
           <div className="library-service-strip"><span>Restroom</span><span>Pantry & service area</span><span>Restroom</span></div>

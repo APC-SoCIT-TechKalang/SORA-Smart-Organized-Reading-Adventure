@@ -8,7 +8,7 @@ declare
   affected integer;
   allowed text[] := array['series_name','age_rating','book_description','book_genre','demographic','themes','publisher','imprint','book_type'];
 begin
-  if not sora_v2.is_librarian() then raise exception 'Librarian access required'; end if;
+  if sora_v2.is_librarian() is not true then raise exception 'Librarian access required'; end if;
   if p_book_ids is null or cardinality(p_book_ids) < 1 or cardinality(p_book_ids) > 100
     or array_position(p_book_ids, null) is not null
     or (select count(distinct id) from unnest(p_book_ids) as id) <> cardinality(p_book_ids)

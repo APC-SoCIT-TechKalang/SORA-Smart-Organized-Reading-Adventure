@@ -8,8 +8,8 @@ import { bookToVolume, questToCommission, type BookRow, type QuestRow } from '..
 import { loadReplacementLibrary, replacementApi, requireReaderAccount, usesReplacementSchema } from '../lib/replacement-library';
 import { useReaderAccess } from '../lib/use-reader-access';
 
-export interface Profile { user_id: string; first_name: string; last_name: string; birthday: string | null; bio: string | null; }
-export interface ReadingLog { reading_log_id: number; session_id?: number; copy_id?: number; book_id: number; started_at: string; returned_at: string | null; total_reading_minutes: number | null; }
+export interface Profile { user_id: string; username: string; first_name: string; last_name: string; birthday: string | null; bio: string | null; }
+export interface ReadingLog { reading_log_id: number; session_id?: number; copy_id?: number; book_id: number; book_title?: string; started_at: string; returned_at: string | null; total_reading_minutes: number | null; }
 interface QuestProgress { quest_id: number; status: string; }
 interface Progress { total_points: number; current_streak_days: number; membership_ranks: { name: string } | null; }
 interface LibraryState {
@@ -111,7 +111,7 @@ function useLibraryState() {
       let next: LibraryState = { ...empty, volumes: catalog };
       if (currentSession) {
         const results = await Promise.all([
-          supabase.from('profiles').select('user_id,first_name,last_name,birthday,bio').eq('user_id', currentSession.user.id).maybeSingle(),
+          supabase.from('profiles').select('user_id,username,first_name,last_name,birthday,bio').eq('user_id', currentSession.user.id).maybeSingle(),
           supabase.from('reader_progress').select('total_points,current_streak_days,membership_ranks(name)').eq('user_id', currentSession.user.id).maybeSingle(),
           readRows<ReadingLog>('reading_logs', 'reading_log_id,book_id,started_at,returned_at,total_reading_minutes', 'reading_log_id'),
           readRows<QuestRow>('quests', 'quest_id,name,description,quest_type,points_reward,badge_name', 'quest_id'),
@@ -240,16 +240,15 @@ function useLibraryState() {
     dismissToast,
     signIn,
     signOut,
-    saveProfile: (profile: Pick<Profile, 'first_name' | 'last_name' | 'birthday' | 'bio'>) => run(() => {
+    saveProfile: (profile: Pick<Profile, 'username'>) => run(() => {
       if (!session) throw new Error('Sign in first');
+      const username = profile.username.trim();
+      if (!username || username.length > 100) throw new Error('Use a username between 1 and 100 characters.');
       if (usesReplacementSchema) {
-        if (!profile.birthday) throw new Error('Birthday is required.');
-        return replacementApi().from('users').update({
-          first_name: profile.first_name, last_name: profile.last_name, birthdate: profile.birthday,
-        }).eq('id', state.profile?.user_id).select('id,first_name,last_name,birthdate').single();
+        return replacementApi().from('users').update({ username }).eq('id', state.profile?.user_id).select('id,username').single();
       }
-      return database().from('profiles').update(profile).eq('user_id', session.user.id).select().single();
-    }, 'Profile updated'),
+      return database().from('profiles').update({ username }).eq('user_id', session.user.id).select('user_id,username').single();
+    }, 'Username updated'),
   };
 }
 const GameContext = createContext<ReturnType<typeof useLibraryState> | null>(null);

@@ -15,7 +15,7 @@ create or replace function sora_v2.admin_set_book_archived(p_book_ids integer[],
 returns integer language plpgsql security definer set search_path = '' as $$
 declare affected integer;
 begin
-  if not sora_v2.is_librarian() then raise exception 'Librarian access required'; end if;
+  if sora_v2.is_librarian() is not true then raise exception 'Librarian access required'; end if;
   if p_archived is null or p_book_ids is null or cardinality(p_book_ids) not between 1 and 10000
     or array_position(p_book_ids,null) is not null
     or (select count(distinct x) from unnest(p_book_ids) x) <> cardinality(p_book_ids)
@@ -25,6 +25,9 @@ begin
   then raise exception 'One or more books no longer exist'; end if;
   if p_archived and exists(select 1 from sora_v2.book_copies where book_id=any(p_book_ids) and copy_status='With Reader')
   then raise exception 'Return all books held by readers before archiving. No books were archived.'; end if;
+  if p_archived and exists(select 1 from sora_v2.sessions s join sora_v2.book_copies c using(copy_id)
+    where c.book_id=any(p_book_ids) and s.session_status<>'CLOSED')
+  then raise exception 'Resolve active reading sessions before archiving. No books were archived.'; end if;
   update sora_v2.books set archived_at=case when p_archived then coalesce(archived_at,now()) else null end
     where book_id=any(p_book_ids);
   get diagnostics affected=row_count;
@@ -43,6 +46,7 @@ begin
   end if;
   return new;
 end $$;
+drop trigger if exists guard_archived_book_checkout on sora_v2.book_copies;
 create trigger guard_archived_book_checkout before insert or update of copy_status on sora_v2.book_copies
   for each row execute function sora_v2.guard_archived_book_checkout();
 notify pgrst,'reload schema';

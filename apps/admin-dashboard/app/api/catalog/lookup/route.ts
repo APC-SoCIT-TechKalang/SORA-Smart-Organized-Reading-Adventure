@@ -23,6 +23,9 @@ import {
   resolveEditionIdentity,
   hasJapaneseCharacters,
   numericAgeRating,
+  normalizeGenreLabels,
+  isMetadataIdentifier,
+  parseEditionTitle,
   suggestedAgeRating,
   sameIsbn,
   titleMatches,
@@ -44,6 +47,11 @@ type TitleCandidate = {
   coverCandidates: string[];
 };
 type GeminiEnrichment = {
+  display_title: string;
+  display_author: string;
+  display_series: string;
+  display_volume: string;
+  book_type: string;
   age_rating: string;
   demographic: string;
   themes: string;
@@ -51,6 +59,7 @@ type GeminiEnrichment = {
   description: string;
   confidence: "low" | "medium" | "high";
 };
+const enrichmentCache = new Map<string, { value: GeminiEnrichment; expires: number }>();
 
 const formFieldNames: Record<string, string> = {
   title: "title", author: "author", publisher: "publisher", imprint: "imprint",
@@ -385,7 +394,7 @@ async function jikanCandidates(
   });
 }
 
-function parseEnrichment(value: unknown): GeminiEnrichment | null {
+export function parseEnrichment(value: unknown): GeminiEnrichment | null {
   if (!value || typeof value !== "object") return null;
   const item = value as Record<string, unknown>;
   const stringValue = (key: string) =>
@@ -393,6 +402,11 @@ function parseEnrichment(value: unknown): GeminiEnrichment | null {
   const confidence = String(item.confidence ?? "low");
   return ["low", "medium", "high"].includes(confidence)
     ? {
+        display_title: stringValue("display_title"),
+        display_author: stringValue("display_author"),
+        display_series: stringValue("display_series"),
+        display_volume: stringValue("display_volume"),
+        book_type: stringValue("book_type"),
         age_rating: stringValue("age_rating"),
         demographic: stringValue("demographic"),
         themes: stringValue("themes"),
@@ -481,13 +495,15 @@ async function gemini(
   }
 }
 
-async function openRouter(
+export async function openRouter(
   metadata: FormMetadata,
+  choices: { titles: string[]; authors: string[]; series: string[] },
+  bypassCache = false,
 ): Promise<GeminiEnrichment | null> {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) return null;
-  const configuredModel=process.env.OPENROUTER_MODEL?.trim()||"";
-  const model=/^[a-z0-9._-]+\/[a-z0-9._:-]+$/i.test(configuredModel)&&!configuredModel.startsWith("sk-")?configuredModel:"deepseek/deepseek-v4-flash-0731";
+  const configuredModel=process.env.CATALOG_OPENROUTER_MODEL?.trim()||"";
+  const model=/^[a-z0-9._-]+\/[a-z0-9._:-]+$/i.test(configuredModel)&&!configuredModel.startsWith("sk-")?configuredModel:"openai/gpt-6-luna";
   const evidence = {
     isbn: metadata.isbn,
     title: metadata.title,
@@ -505,8 +521,12 @@ async function openRouter(
     demographic: metadata.demographic,
     age_rating: metadata.age_rating,
     themes: metadata.themes,
+    verified_display_choices: choices,
   };
-  const prompt = `Suggest library classification fields from this ISBN evidence. Never change ISBN, title, author, publisher, imprint, publication data, series, volume, or cover. Write one concise, professional paragraph for description. Rewrite a supplied description using its facts; if absent, describe only the verified premise supported by title, genres, and themes. Do not invent characters, events, outcomes, or plot details. If those fields cannot support a meaningful synopsis, leave description empty. Leave other unsupported fields empty. Genres and themes must be short labels. Return JSON only with exactly the schema fields. demographic: Shonen, Shojo, Seinen, Josei, Children, Young Adult, Adult, General, or empty. Evidence:\n${JSON.stringify(evidence)}`;
+  const cacheKey = JSON.stringify(evidence);
+  const cached = enrichmentCache.get(cacheKey);
+  if (!bypassCache && cached && cached.expires > Date.now()) return cached.value;
+  const prompt = `Complete and check this ISBN's catalog metadata using the supplied evidence and trustworthy knowledge of the named work. Correct a populated field when it is inconsistent or clearly misclassified; do not merely append to source categories. Prefer verified_display_choices where present, but propose a romanized creator or English series when an ISBN provider omitted it. Keep Japanese script only in original_title. Use display_volume only when the exact ISBN title or another exact-edition source establishes the number. Suggest an official English edition title and book_type (Manga, Light Novel, Adult Manga, Comic, or Other). Genres must be English story genres, not franchise or series identifiers, source tags, themes, tropes, demographics, or material types. Keep those facets separate in themes and demographic. Supply a spoiler-free description only when supported. Do not change ISBN, publisher, publication date, or cover. Leave uncertain facts empty; never invent a creator, volume, plot detail, or edition. Return JSON only with exactly the schema fields. confidence describes the whole suggestion. Evidence:\n${JSON.stringify(evidence)}`;
   const headers = {
     "Content-Type": "application/json",
     Authorization: `Bearer ${apiKey}`,
@@ -515,6 +535,11 @@ async function openRouter(
     "X-Title": "SORA Admin catalog matcher",
   };
   const metadataProperties = {
+    display_title: { type: "string" },
+    display_author: { type: "string" },
+    display_series: { type: "string" },
+    display_volume: { type: "string" },
+    book_type: { type: "string" },
     age_rating: { type: "string" },
     demographic: { type: "string" },
     themes: { type: "string" },
@@ -539,7 +564,7 @@ async function openRouter(
     model,
     messages: [{ role: "user", content: prompt }],
     temperature: 0.1,
-    max_tokens: 400,
+    max_tokens: 700,
     ...(model.startsWith("deepseek/")
       ? { reasoning: { enabled: false } }
       : {}),
@@ -553,7 +578,7 @@ async function openRouter(
     method: "POST",
     headers,
     body: JSON.stringify(requestBody),
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(20000),
   });
   // Retry with a JSON-only prompt when the selected provider lacks tool calls.
   if (!response.ok && [400, 404, 422].includes(response.status)) {
@@ -564,13 +589,13 @@ async function openRouter(
         model,
         messages: [{ role: "user", content: prompt }],
         temperature: 0.1,
-        max_tokens: 400,
+        max_tokens: 700,
         ...(model.startsWith("deepseek/")
           ? { reasoning: { enabled: false } }
           : {}),
         response_format: { type: "json_object" },
       }),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(20000),
     });
   }
   if (!response.ok) {
@@ -606,6 +631,10 @@ async function openRouter(
       console.error(
         "OpenRouter catalog enrichment returned an invalid confidence value",
       );
+    if (enrichment) {
+      if (enrichmentCache.size >= 200) enrichmentCache.delete(enrichmentCache.keys().next().value!);
+      enrichmentCache.set(cacheKey, { value: enrichment, expires: Date.now() + 60 * 60 * 1000 });
+    }
     return enrichment;
   } catch {
     console.error("OpenRouter catalog enrichment did not return valid JSON");
@@ -613,16 +642,41 @@ async function openRouter(
   }
 }
 
-function applyAiSuggestions(metadata: FormMetadata, enrichment: GeminiEnrichment) {
+export function applyAiSuggestions(metadata: FormMetadata, enrichment: GeminiEnrichment, choices: { titles: string[]; authors: string[]; series: string[] }) {
   const applied: Array<keyof FormMetadata> = [];
+  const reasonable = (value: string) => value.trim().length <= 160 && !hasJapaneseCharacters(value) && !/[\r\n<>]/.test(value);
+  const proposedTitle = enrichment.display_title.trim();
+  if (proposedTitle && reasonable(proposedTitle) && proposedTitle !== metadata.title &&
+      (choices.titles.includes(proposedTitle) || titleMatches(proposedTitle, choices.titles) || (!metadata.title && enrichment.confidence !== "low"))) { metadata.title = proposedTitle; applied.push("title"); }
+  const proposedAuthor = enrichment.display_author.trim();
+  if (proposedAuthor && reasonable(proposedAuthor) && proposedAuthor !== metadata.author &&
+      (choices.authors.includes(proposedAuthor) || enrichment.confidence !== "low" && (!metadata.author || hasJapaneseCharacters(metadata.author) || /\b(?:translator|editor|letterer|typesetter)\b/i.test(metadata.author)) || enrichment.confidence === "high")) { metadata.author = proposedAuthor; applied.push("author"); }
+  const proposedSeries = enrichment.display_series.trim();
+  const editionTitle = choices.titles.join(" ").toLocaleLowerCase();
+  if (proposedSeries && reasonable(proposedSeries) && proposedSeries !== metadata.series_name &&
+      (choices.series.includes(proposedSeries) || enrichment.confidence !== "low" && !metadata.series_name && (editionTitle.includes(proposedSeries.toLocaleLowerCase()) || !editionTitle))) {
+    metadata.series_name = proposedSeries; applied.push("series_name");
+  }
+  const proposedVolume = enrichment.display_volume.trim();
+  if (!metadata.volume_number && /^\d+(?:\.\d+)?$/.test(proposedVolume) &&
+      choices.titles.some(title => parseEditionTitle(title).volume === proposedVolume)) {
+    metadata.volume_number = proposedVolume; applied.push("volume_number");
+  }
+  if (metadata.book_type !== enrichment.book_type && enrichment.confidence !== "low" && ["Manga", "Light Novel", "Adult Manga", "Comic"].includes(enrichment.book_type) && (metadata.book_type === "Other" || enrichment.confidence === "high")) {
+    metadata.book_type = enrichment.book_type; applied.push("book_type");
+  }
   if (!metadata.age_rating && enrichment.age_rating.trim()) { metadata.age_rating = enrichment.age_rating.trim(); applied.push("age_rating"); }
   if (!metadata.demographic && enrichment.demographic.trim()) { metadata.demographic = enrichment.demographic.trim(); applied.push("demographic"); }
   const englishThemes = cleanLabels(enrichment.themes.split(",")).join(", ");
-  const englishGenres = cleanLabels(enrichment.genres.split(",")).join(", ");
+  const englishGenres = normalizeGenreLabels(enrichment.genres).join(", ");
   if (!metadata.themes && englishThemes) { metadata.themes = englishThemes; applied.push("themes"); }
-  if (!metadata.genres && englishGenres) { metadata.genres = englishGenres; applied.push("genres"); }
+  // A credible AI classification may correct a populated but inaccurate source
+  // category. Never carry raw provider identifiers into the final genre field.
+  if (englishGenres && enrichment.confidence !== "low" && englishGenres !== metadata.genres) {
+    metadata.genres = englishGenres; applied.push("genres");
+  }
   const synopsis = professionalSynopsis(enrichment.description);
-  if (synopsis) { metadata.description = synopsis; applied.push("description"); }
+  if (!metadata.description && synopsis) { metadata.description = synopsis; applied.push("description"); }
   return applied;
 }
 
@@ -662,6 +716,7 @@ export async function POST(request: NextRequest) {
       action?: string;
       query?: string;
       useAi?: boolean;
+      forceAi?: boolean;
     };
     const enteredIsbn = completeIsbn13(body.isbn ?? "");
     if (!validIsbn(enteredIsbn))
@@ -708,7 +763,7 @@ export async function POST(request: NextRequest) {
 
     const existingQuery = replacementSchema
       ? await replacementClient.from("books")
-          .select("book_id,title,original_title,romanized_title,isbn,publisher,publication_date,imprint,book_type,age_rating,book_description,coverimage_url,book_genre,authors(author_firstname,author_lastname)")
+          .select("book_id,title,original_title,romanized_title,isbn,publisher,publication_date,imprint,book_type,age_rating,book_description,coverimage_url,book_genre,archived_at,authors(author_firstname,author_lastname)")
           .eq("isbn", canonicalIsbn).maybeSingle()
       : await client
           .from("books")
@@ -720,6 +775,8 @@ export async function POST(request: NextRequest) {
     const { data: rawExisting, error: existingError } = existingQuery;
     const existing = rawExisting as Record<string, any> | null;
     if (existingError) throw existingError;
+    if (replacementSchema && existing?.archived_at)
+      return NextResponse.json({ error: "This ISBN is archived. Restore its volume in Book Management before registering more copies." }, { status: 409 });
     let existingMetadata: BookMetadata | null = null;
     const existingBookId = existing ? Number(existing.book_id) : null;
     if (existing) {
@@ -796,6 +853,8 @@ export async function POST(request: NextRequest) {
         base,
         ...enrichments.map((result) => result.metadata!),
       );
+      if (normalized.authors.join(", ") !== base.authors.join(", ") && normalized.authors.length)
+        fieldSources.author = enrichments.find(result => result.metadata?.authors.some(name => normalized.authors.includes(name)))?.source || "Matched manga source";
       const officialEnglishSeries = enrichments.map(result => result.metadata?.series ?? "").find(Boolean) ?? "";
       const romanizedSeries = enrichments.find(result => result.metadata?.series === officialEnglishSeries)?.metadata?.romanizedTitle ?? "";
       const englishIdentity = resolveEditionIdentity(normalized, found.slice(1).map(result => result.metadata!), officialEnglishSeries, romanizedSeries);
@@ -863,32 +922,79 @@ export async function POST(request: NextRequest) {
         const localGenres = Array.isArray(template.book_genres)
           ? template.book_genres.map((item) => item.genre)
           : [];
-        metadata.genres = cleanLabels([
+        metadata.genres = normalizeGenreLabels([
           ...metadata.genres.split(","),
           ...localGenres,
         ]).join(", ");
       }
     }
 
+    // Reuse a verified series record in the live replacement schema too.
+    // These are series-level fields only; the exact ISBN providers still own
+    // publisher, edition date, cover, and volume identity.
+    if (metadata.series_name && replacementSchema) {
+      const { data: template, error: templateError } = await replacementClient
+        .from("books")
+        .select("title,series_name,book_type,book_genre,authors(author_firstname,author_lastname)")
+        .ilike("series_name", metadata.series_name)
+        .order("book_id", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (templateError) throw templateError;
+      if (template) {
+        inheritedFrom = template.title;
+        const creator = Array.isArray(template.authors) ? template.authors[0] : template.authors;
+        const verifiedAuthor = creator ? `${creator.author_firstname ?? ""} ${creator.author_lastname ?? ""}`.trim() : "";
+        if ((!metadata.author || hasJapaneseCharacters(metadata.author)) && verifiedAuthor && !hasJapaneseCharacters(verifiedAuthor)) metadata.author = verifiedAuthor;
+        metadata.book_type = metadata.book_type === "Other" ? template.book_type || metadata.book_type : metadata.book_type;
+        const verifiedSeriesGenres = normalizeGenreLabels(template.book_genre || "").join(", ");
+        if (verifiedSeriesGenres) metadata.genres = verifiedSeriesGenres;
+        if (template.series_name && !hasJapaneseCharacters(template.series_name)) metadata.series_name = template.series_name;
+      }
+    }
+
     let aiConfidence = "";
     let aiFields: Array<keyof FormMetadata> = [];
-    const needsAiCleanup = !metadata.genres || !metadata.themes || !metadata.demographic || !metadata.age_rating || !metadata.description;
-    if (metadata.title && (needsAiCleanup || Boolean(metadata.description)) && body.useAi === true) {
+    let aiUnavailable = false;
+    const verifiedChoices = {
+      titles: [...new Set([metadata.title, ...found.map(result => toFormMetadata(result.metadata!).title)].filter(value => value && !hasJapaneseCharacters(value)))],
+      authors: [...new Set([metadata.author, ...found.map(result => result.metadata!.authors.join(", ")), ...mangaEnrichments.map(result => result.metadata!.authors.join(", "))].filter(value => value && !hasJapaneseCharacters(value)))],
+      series: [...new Set([metadata.series_name, ...found.map(result => result.metadata!.series), ...mangaEnrichments.map(result => result.metadata!.series)].filter(value => value && !hasJapaneseCharacters(value)))],
+    };
+    metadata.genres = normalizeGenreLabels(metadata.genres).join(", ");
+    const genreSources = [...found, ...mangaEnrichments].map(result => normalizeGenreLabels(result.metadata?.genres ?? []).join(", ")).filter(Boolean);
+    const genresDisagree = new Set(genreSources.map(value => value.toLocaleLowerCase())).size > 1;
+    const classificationNeedsReview = !existingBookId && genreSources.length < 2;
+    const needsAiCleanup = !metadata.title || isMetadataIdentifier(metadata.title) || !metadata.author || hasJapaneseCharacters(metadata.author) || /\b(?:translator|editor|letterer|typesetter)\b/i.test(metadata.author) || !metadata.series_name || isMetadataIdentifier(metadata.series_name) || Boolean(metadata.series_name && !metadata.volume_number) || !metadata.genres || genresDisagree || classificationNeedsReview || metadata.book_type === "Other" || !metadata.description || !metadata.age_rating;
+    const needsIdentityChoice = verifiedChoices.titles.length > 1 || verifiedChoices.authors.length > 1 || verifiedChoices.series.length > 1;
+    if (needsAiCleanup || needsIdentityChoice || body.forceAi === true) {
       try {
-        let enrichment = await openRouter(metadata);
-        if (!enrichment?.description && !metadata.description)
-          enrichment = (await gemini(metadata)) ?? enrichment;
-        else if (!enrichment) enrichment = await gemini(metadata);
+        let enrichment = await openRouter(metadata, verifiedChoices, body.forceAi === true);
+        if (!enrichment && process.env.CATALOG_GEMINI_FALLBACK === "1") enrichment = await gemini(metadata);
         if (enrichment) {
-          aiFields = applyAiSuggestions(metadata, enrichment);
-          for (const key of aiFields) fieldSources[key] = "AI suggestion — review required";
+          aiFields = applyAiSuggestions(metadata, enrichment, verifiedChoices);
+          for (const key of aiFields) fieldSources[key] = ["title", "author", "series_name"].includes(key) ? "AI selected from verified sources — review" : "AI suggestion — review required";
           aiConfidence = enrichment.confidence;
-        }
+        } else aiUnavailable = true;
       } catch {
+        aiUnavailable = true;
         /* The deterministic multi-source result remains usable. */
       }
     }
     metadata.description = professionalSynopsis(metadata.description);
+    if (hasJapaneseCharacters(metadata.series_name) || isMetadataIdentifier(metadata.series_name)) {
+      metadata.original_title ||= metadata.series_name;
+      metadata.series_name = "";
+    }
+    if (hasJapaneseCharacters(metadata.romanized_title)) {
+      metadata.original_title ||= metadata.romanized_title;
+      metadata.romanized_title = "";
+    }
+    if (hasJapaneseCharacters(metadata.author) || isMetadataIdentifier(metadata.author)) metadata.author = "";
+    if (isMetadataIdentifier(metadata.title)) metadata.title = "";
+    const untranslatedFields = (["contributors", "themes", "demographic"] as const).filter(key => hasJapaneseCharacters(metadata[key]));
+    for (const key of untranslatedFields) metadata[key] = "";
+    metadata.genres = normalizeGenreLabels(metadata.genres, 10, [metadata.title, metadata.series_name]).join(", ");
     metadata.title = standardCatalogTitle(metadata.title, metadata.series_name, metadata.volume_number, metadata.book_type);
     metadata.age_rating = numericAgeRating(metadata.age_rating);
     let ageRatingSuggested = false;
@@ -922,7 +1028,14 @@ export async function POST(request: NextRequest) {
     ]
       .filter(([, value]) => !value)
       .map(([name]) => name);
-    const reviewFields = [...missing];
+    const reviewFields = [
+      ...[["English title", metadata.title], ["author", metadata.author], ["genres", metadata.genres], ["age rating", metadata.age_rating]].filter(([, value]) => !value).map(([name]) => name),
+      ...(metadata.series_name && !metadata.volume_number ? ["volume"] : []),
+      ...(metadata.volume_number && !metadata.series_name ? ["series"] : []),
+      ...untranslatedFields.map(key => formFieldNames[key] || key),
+      ...(initialIdentity.volumeConflict ? ["conflicting volume"] : []),
+      ...aiFields.filter(key => ["title", "author", "series_name", "volume_number", "book_type", "genres", "age_rating"].includes(key)).map(key => formFieldNames[key] || key.replace("_", " ")),
+    ];
     if (ageRatingSuggested) reviewFields.push("age rating");
     const warnings = ["Review edition-specific details before saving."];
     if (initialIdentity.volumeConflict) warnings.push("Exact-ISBN sources disagree on the volume number. Check the printed book and enter it manually.");
@@ -937,8 +1050,9 @@ export async function POST(request: NextRequest) {
       );
     if (aiConfidence)
       warnings.push(
-        `Free-tier AI cleaned supported classification fields (${aiConfidence} confidence).`,
+        `AI suggested supported metadata (${aiConfidence} confidence).`,
       );
+    if (aiUnavailable) warnings.push("AI cleanup was unavailable. Source metadata was kept; review any missing required fields.");
     if (missing.length)
       warnings.push(
         `Still unavailable from reliable sources: ${missing.join(", ")}.`,
@@ -949,7 +1063,7 @@ export async function POST(request: NextRequest) {
       warnings,
       metadata,
       sources: [...new Set(sources)], fieldSources, aiFields,
-      reviewFields, usable: Boolean(metadata.title && metadata.author),
+      reviewFields: [...new Set(reviewFields)], usable: Boolean(metadata.title && metadata.author),
       coverCandidates,
     });
   } catch (error) {

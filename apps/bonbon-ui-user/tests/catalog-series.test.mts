@@ -91,3 +91,28 @@ test('explicit series metadata keeps volumes together despite inconsistent creat
   assert.equal(groups.length, 1);
   assert.equal(groups[0].distinctVolumes, 3);
 });
+
+test('browse keeps unavailable and unknown stock discoverable while grouping series', () => {
+  const library = [
+    { ...book('1', 'Fairy Tail, Volume 1', 1, 'Fairy Tail'), copies: 0, coverImage: 'unavailable.jpg' },
+    { ...book('2', 'Fairy Tail, Volume 2', 2, 'Fairy Tail'), copies: 1, coverImage: 'available.jpg' },
+    { ...book('3', 'Fairy Tail, Volume 3', 3, 'Fairy Tail'), copies: 2 },
+    { ...book('4', 'All copies with readers', 0), copies: 0 },
+    { ...book('5', 'Return cart only', 0), copies: 0 },
+    { ...book('6', 'Unknown availability', 0), copies: -1 },
+  ];
+  const groups = groupCatalog(library);
+  assert.equal(groups.length, 4);
+  assert.deepEqual(groups[0].volumes.map(volume => volume.id), ['1', '2', '3']);
+  assert.equal(groups[0].cover.id, '1');
+  assert.equal(groups[0].copies, 3);
+  assert.equal(matchesCatalogGroup(groups[0], 'Volume 1'), true);
+  assert.equal(groups.find(group => group.title === 'Unknown availability')?.copies, -1);
+});
+
+test('browse retains a title when its last copy leaves the shelf', () => {
+  const original = book('1', 'Solo Story', 0);
+  assert.equal(groupCatalog([original]).length, 1);
+  assert.equal(groupCatalog([{ ...original, copies: 0 }]).length, 1);
+  assert.equal(groupCatalog([{ ...original, copies: 1 }]).length, 1);
+});

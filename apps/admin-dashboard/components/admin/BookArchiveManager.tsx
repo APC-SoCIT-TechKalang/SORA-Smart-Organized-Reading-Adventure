@@ -27,7 +27,7 @@ export function BookArchiveManager({ run }: { run: Run }) {
         request = archived ? request.not("archived_at", "is", null) : request.is("archived_at", null);
         const { data, error: failure } = await request;
         if (cancelled) return;
-        if (failure) { setError("Archive tools require migration 041. " + failure.message); setBusy(false); return; }
+        if (failure) { setError("Archive tools require migration 043. " + failure.message); setBusy(false); return; }
         all.push(...data as Row[]);
         if (data.length < 500) break;
       }

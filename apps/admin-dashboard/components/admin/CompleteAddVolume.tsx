@@ -19,8 +19,10 @@ import type { Shelf } from "./dashboard-data";
 import { printBookLabels, type BookLabel } from "./BookBarcodeLabels";
 import { updateCatalogIdentity } from "../../lib/catalog-title";
 import { normalizeAgeRating } from "../../lib/age-rating";
+import { normalizeGenreLabels } from "../../../../shared/catalog-genres";
 import { AgeRatingSelect } from "./AgeRatingSelect";
 import { SeriesSelector } from "./SeriesSelector";
+import { LookupActivity } from "./LookupActivity";
 
 type Props = {
   data: { shelves: Shelf[] };
@@ -204,7 +206,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
     { key: "age_rating", label: "Age rating", placeholder: "Choose age rating" },
   ];
 
-  const lookupIsbn = async (useAi = true) => {
+  const lookupIsbn = async () => {
     if (lookingUp) return;
     const lookupNumber = completeIsbn(form.isbn);
     if (!validIsbn(lookupNumber)) {
@@ -232,7 +234,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
           "Content-Type": "application/json",
           Authorization: `Bearer ${session.access_token}`,
         },
-        body: JSON.stringify({ isbn: lookupNumber, useAi }),
+        body: JSON.stringify({ isbn: lookupNumber, useAi: true }),
         signal: controller.signal,
       });
       const result = (await response.json()) as LookupResponse;
@@ -264,7 +266,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
       }
       setExistingBookId(result.existingBookId);
       setLookupSource(result.source);
-      setLookupWarnings([...(lookupNumber !== form.isbn ? [`Completed the check digit: ${lookupNumber}. Verify it against the book.`] : []), ...(result.warnings || [])]);
+      setLookupWarnings([...(lookupNumber !== form.isbn ? [`Check the completed ISBN against the book: ${lookupNumber}.`] : []), ...(result.warnings || []).filter(warning => /conflict|omnibus/i.test(warning))]);
       setLookupSources(result.sources || []);
       setFieldSources(result.fieldSources || {});
       setAiFields(result.aiFields || []);
@@ -319,7 +321,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
   const authorHasFirstAndLast = form.author.trim().split(/\s+/).length >= 2;
   const numericAge = /^\d+$/.test(form.age_rating) ? Number(form.age_rating) : NaN;
   const formValid = Boolean(
-    form.title.trim() && authorHasFirstAndLast && form.genres.trim() && validIsbn(form.isbn) &&
+    form.title.trim() && authorHasFirstAndLast && normalizeGenreLabels(form.genres).length > 0 && validIsbn(form.isbn) &&
     (!usesReplacementSchema || ["Manga", "Light Novel", "Adult Manga"].includes(form.book_type)) &&
     (usesReplacementSchema || form.barcode.trim()) && form.shelf && [0, 13, 16].includes(numericAge) &&
     (!form.cover_image_url || !coverFailed || Boolean(coverFile)),
@@ -494,14 +496,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
             .storage.from("book-covers")
             .getPublicUrl(uploaded.data.path).data.publicUrl;
         }
-        const genres = [
-          ...new Set(
-            form.genres
-              .split(",")
-              .map((value) => value.trim())
-              .filter(Boolean),
-          ),
-        ];
+        const genres = normalizeGenreLabels(form.genres);
         if (usesReplacementSchema) {
           const creatorNames = form.author.split(",").map((name) => name.trim()).filter(Boolean);
           const authorParts = (creatorNames[0] ?? "").split(/\s+/).filter(Boolean);
@@ -684,10 +679,11 @@ export function CompleteAddVolume({ data, close, run }: Props) {
               </button>
             </div>
             <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" disabled={lookingUp || !validIsbn(completeIsbn(form.isbn))} onClick={() => void lookupIsbn(true)} className="inline-flex items-center gap-1.5 rounded-lg border border-[#c98a45] px-3 py-2 text-[10px] font-bold text-[#8a481d] disabled:opacity-40"><RefreshCw size={13}/>Retry lookup</button>
+              <button type="button" disabled={lookingUp || !validIsbn(completeIsbn(form.isbn))} onClick={() => void lookupIsbn()} className="inline-flex items-center gap-1.5 rounded-lg border border-[#c98a45] px-3 py-2 text-[10px] font-bold text-[#8a481d] disabled:opacity-40"><RefreshCw size={13}/>Retry lookup</button>
               <button type="button" disabled={lookingUp} onClick={resetLookup} className="inline-flex items-center gap-1.5 rounded-lg border border-[#dfcfbe] px-3 py-2 text-[10px] font-bold text-[#795a42]"><RotateCcw size={13}/>Reset lookup</button>
               {aiFields.length > 0 && <button type="button" onClick={clearAiSuggestions} className="rounded-lg border border-amber-300 px-3 py-2 text-[10px] font-bold text-amber-800">Clear AI suggestions</button>}
             </div>
+            {lookingUp && <LookupActivity />}
             {form.isbn && !validIsbn(completeIsbn(form.isbn)) && <p className="mt-2 text-[10px] font-semibold text-red-700">Invalid ISBN checksum.</p>}
             {lookupMessage && !lookupSource && (
               <p
@@ -698,12 +694,10 @@ export function CompleteAddVolume({ data, close, run }: Props) {
               </p>
             )}
             {lookupSource && (
-              <div className="mt-3 rounded-xl border border-[#dfcfbe] bg-[#fffaf1] px-3.5 py-3 text-[10px] leading-4 text-[#795a42]">
-                <p className="font-bold uppercase tracking-[.12em] text-[#8a481d]">Lookup completed · English metadata</p>
-                <p className="mt-1">{lookupMessage}</p>
-                <p className="mt-1 font-semibold">{lookupSource === "catalog" ? "Existing catalog edition refreshed." : "ISBN metadata loaded."}</p>
-                {reviewFields.length > 0 && <p className="mt-1 font-semibold">{reviewFields.length} field{reviewFields.length === 1 ? "" : "s"} need review: {reviewFields.join(", ")}.</p>}
-                {lookupWarnings.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-4">{lookupWarnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>}
+              <div className="mt-3 rounded-xl border border-[#dfcfbe] bg-[#fffaf1] px-3.5 py-3 text-xs leading-5 text-[#795a42]" role="status">
+                <p className="font-semibold text-[#6f462c]">{lookupSource === "catalog" ? "Existing edition found" : "ISBN lookup complete"}</p>
+                {reviewFields.length > 0 ? <p className="mt-1">Please review: {[...new Set(reviewFields)].join(", ")}.</p> : <p className="mt-1">Book details are ready for your review.</p>}
+                {lookupWarnings.map(warning => <p key={warning} className="mt-1">{warning}</p>)}
               </div>
             )}
             {titleSearchAvailable && (
@@ -944,7 +938,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
                     value={form[item.key]}
                     onChange={(event) => update(item.key, event.target.value)}
                     placeholder={item.placeholder}
-                    className={`${input} ${showErrors && item.key === "genres" && !form.genres.trim() ? "border-red-600" : ""}`}
+                    className={`${input} ${showErrors && item.key === "genres" && !normalizeGenreLabels(form.genres).length ? "border-red-600" : ""}`}
                   />}
                   {item.key === "genres" && (
                     <span className="mt-1.5 block text-[10px] normal-case tracking-normal text-[#9d8877]">

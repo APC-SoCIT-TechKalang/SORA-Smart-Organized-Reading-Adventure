@@ -6,10 +6,9 @@ import type { IScannerControls } from "@zxing/browser";
 import { AlertCircle, ArrowLeftRight, Camera, CheckCircle2, LogIn, LogOut, LoaderCircle, Nfc, QrCode, ShieldCheck, X } from "lucide-react";
 import { AnimatedIcon } from "./AnimatedIcon";
 import { database, errorMessage } from "../../lib/supabase";
-import { isDigitalCardPayload, normalizePhysicalCardUid, parseDigitalCardPayload, sanitizeCardPayload, subscribeToCardScanner } from "../../lib/card-scanner";
+import { normalizePhysicalCardUid, subscribeToCardScanner } from "../../lib/card-scanner";
+import { identifyReaderCard } from "../../lib/reader-card-identity";
 
-type Reader = { first_name: string; last_name: string; is_active: boolean; user_role: string; membership_status: string; membership_expires_at: string | null };
-type Card = { librarycard_rfid: string; users: Reader };
 type VisitInspection = { action: "CHECKIN" | "CHECKOUT"; name: string; card_uid: string; session_id: number | null; session_status: string | null; checked_in_at: string | null; seat: { number?: string | number; area?: string; seat_id?: number } | null; books_to_return: number; minutes: number; remaining_minutes: number; total_charge: number; payment_status: string | null; disputed: boolean; can_check_in: boolean };
 type StationScanResult = VisitInspection & { occurred_at: string; checkin_only: boolean; scan_method: "Digital QR" | "Physical RFID" };
 const api = () => database().schema("sora_v2");
@@ -35,25 +34,12 @@ export function ReaderCheckIn() {
     setScanResult(null);
     setBusy(true); setError(""); setStatus("Verifying reader...");
     try {
-      const payload = sanitizeCardPayload(rawPayload);
-      const digitalCardUid = parseDigitalCardPayload(payload);
-      if (!digitalCardUid && isDigitalCardPayload(payload)) throw new Error("That Digital ID is invalid. Ask the reader to reopen their current card.");
-
-      let query = api().from("librarycard")
-        .select("librarycard_rfid,users(first_name,last_name,is_active,user_role,membership_status,membership_expires_at)")
-        .eq("is_active", true).is("deactivated_at", null);
-      const uid = digitalCardUid ?? normalizePhysicalCardUid(payload);
-      if (uid.length < 4 || uid.length > 50) throw new Error("Scan a valid RFID card or library card barcode.");
-      query = query.eq("librarycard_rfid", uid);
-      const cardResult = await query.limit(1).maybeSingle();
-      if (cardResult.error) throw cardResult.error;
-      const card = cardResult.data as unknown as Card | null;
-      if (!card?.librarycard_rfid || !card.users) throw new Error("No active library card found. Ask staff to activate or link this card first.");
+      const card = await identifyReaderCard(rawPayload);
       const cardUid = normalizePhysicalCardUid(card.librarycard_rfid);
       setStatus("Recording attendance...");
       const result = await api().rpc("admin_reader_station_scan", { p_rfid: cardUid });
       if (result.error) throw result.error;
-      const completed = { ...(result.data as Omit<StationScanResult, "scan_method">), scan_method: digitalCardUid ? "Digital QR" : "Physical RFID" } as StationScanResult;
+      const completed = { ...(result.data as Omit<StationScanResult, "scan_method">), scan_method: card.method } as StationScanResult;
       setCameraOpen(false);
       setStatus(completed.action === "CHECKIN" ? "Check-in complete." : "Check-out complete.");
       setScanResult(completed);

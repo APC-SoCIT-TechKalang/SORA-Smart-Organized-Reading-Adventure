@@ -1,3 +1,5 @@
+import { normalizeGenreLabels } from '../../../shared/catalog-genres.ts';
+
 type RequestLike = { method?: string; body?: unknown; headers: Record<string, string | string[] | undefined> };
 type ResponseLike = { status: (code: number) => ResponseLike; json: (body: unknown) => void; setHeader: (name: string, value: string) => void };
 type ChatMessage = { role: 'user' | 'assistant'; content: string };
@@ -96,7 +98,7 @@ async function loadVerifiedCatalog(request: RequestLike): Promise<CatalogBook[]>
       const copies = Array.isArray(row.book_copies) ? row.book_copies : [];
       const author = row.authors && typeof row.authors === 'object' ? row.authors as Record<string, unknown> : null;
       const genres = Array.isArray(row.book_genres) ? row.book_genres.map((item) => String((item as Record<string, unknown>).genre ?? '')).filter(Boolean).join(', ') : '';
-      books.push({ id: String(row.book_id), title: String(row.title ?? ''), author: replacement ? `${author?.author_firstname ?? ''} ${author?.author_lastname ?? ''}`.trim() : String(row.author ?? ''), genre: replacement ? String(row.book_genre ?? '') : genres, synopsis: String((replacement ? row.book_description : row.description) ?? ''), availableCopies: authorization?.startsWith('Bearer ') ? copies.filter((item) => (item as Record<string, unknown>)[replacement ? 'copy_status' : 'status'] === (replacement ? 'In-Shelf' : 'IN_SHELF')).length : -1, bookType: replacement ? String(row.book_type ?? '') : '', seriesName: replacement ? String(row.series_name ?? '') : '', originalTitle: replacement ? String(row.original_title ?? '') : '', volume: typeof row.volume_number === 'number' ? row.volume_number : null });
+      books.push({ id: String(row.book_id), title: String(row.title ?? ''), author: replacement ? `${author?.author_firstname ?? ''} ${author?.author_lastname ?? ''}`.trim() : String(row.author ?? ''), genre: normalizeGenreLabels(replacement ? String(row.book_genre ?? '') : genres).join(', '), synopsis: String((replacement ? row.book_description : row.description) ?? ''), availableCopies: authorization?.startsWith('Bearer ') ? copies.filter((item) => (item as Record<string, unknown>)[replacement ? 'copy_status' : 'status'] === (replacement ? 'In-Shelf' : 'IN_SHELF')).length : -1, bookType: replacement ? String(row.book_type ?? '') : '', seriesName: replacement ? String(row.series_name ?? '') : '', originalTitle: replacement ? String(row.original_title ?? '') : '', volume: typeof row.volume_number === 'number' ? row.volume_number : null });
     }
     if (page.length < 500) {
       // Use the same public aggregate as the Reader catalog. Copy IDs and

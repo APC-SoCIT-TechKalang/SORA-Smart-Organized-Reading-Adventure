@@ -2892,15 +2892,16 @@ textarea.tb-input:focus {
 
 /* Keep the guide reachable without covering cards on narrow reader screens. */
 @media (max-width: 639px) {
-  .bon-launcher-group { --bon-launcher-size: 3.75rem; }
+  .bon-launcher-group { --bon-launcher-size: 3rem; }
   .bon-launcher-group .bon-dialogue-trigger {
-    left: auto;
-    right: 0;
-    bottom: calc(var(--bon-launcher-size) + .2rem);
-    translate: none;
-    min-height: 1.875rem;
-    padding: .2rem .55rem;
+    display: none;
   }
+}
+
+/* Other dialogs have their own actions and close controls. Keep BON out of their way. */
+body:has([role="dialog"]:not(.bon-chat-panel)) .bon-launcher-group {
+  visibility: hidden;
+  pointer-events: none;
 }
 
 /* Standard interface icons share the same antique gold as the reader sidebar.

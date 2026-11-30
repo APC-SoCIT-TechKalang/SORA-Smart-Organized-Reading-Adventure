@@ -16,7 +16,7 @@ interface Props {
 }
 
 function titleFor(log: ReadingLog, volumeById: Props['volumeById']) {
-  return volumeById(String(log.book_id))?.title ?? `Archived book #${log.book_id}`;
+  return volumeById(String(log.book_id))?.title ?? log.book_title ?? `Archived book #${log.book_id}`;
 }
 
 function matches(log: ReadingLog, query: string, volumeById: Props['volumeById']) {

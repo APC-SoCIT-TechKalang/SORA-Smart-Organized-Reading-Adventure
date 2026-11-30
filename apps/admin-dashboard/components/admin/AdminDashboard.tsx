@@ -53,6 +53,7 @@ import { QuestManagement } from "./QuestManagement";
 import { TopUpTerminal } from "./TopUpTerminal";
 import { ReaderCardManagement } from "./ReaderCardManagement";
 import { RewardManagement } from "./RewardManagement";
+import { CounterRewardRedemption } from "./CounterRewardRedemption";
 import { normalizePhysicalCardUid } from "../../lib/card-scanner";
 import { AnimatedIcon, type AdminAnimatedIconName } from "./AnimatedIcon";
 
@@ -114,6 +115,7 @@ export function AdminDashboard() {
   const [drawer, setDrawer] = useState(false);
   const [bulkDrawer, setBulkDrawer] = useState(false);
   const [catalogueRevision, setCatalogueRevision] = useState(0);
+  const [counterOpen, setCounterOpen] = useState(false);
   const generation = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -197,7 +199,7 @@ export function AdminDashboard() {
     ) : page === "Challenges" ? (
       <QuestManagement data={data} name={name} run={run} />
     ) : page === "Rewards" ? (
-      <RewardManagement data={data} name={name} run={run} refresh={refresh} />
+      <RewardManagement data={data} name={name} run={run} />
     ) : page === "Readers" ? (
       <Readers data={data} active={active} name={name} run={run} />
     ) : (
@@ -283,14 +285,15 @@ export function AdminDashboard() {
             )}
           </header>
           <div className="admin-content mx-auto max-w-[1440px] p-4 sm:p-6 sm:pt-4 lg:p-8 lg:pt-5">
-            <header className="admin-page-heading">
+            <header className={page === "Rewards" ? "admin-page-heading flex-wrap" : "admin-page-heading"}>
               <span className="admin-page-heading-icon" aria-hidden="true"><WorkspaceIcon size={19} strokeWidth={1.8} /></span>
               <div className="admin-page-heading-copy">
                 <h1 className="font-serif font-semibold tracking-tight">
                   {page === "Overview" ? "Reading Room Today" : (currentWorkspace?.label ?? page)}
                 </h1>
-                <p className="admin-page-heading-description">{page === "Overview" ? "A clear view of today’s library activity." : page === "Analytics" ? "Explore reading trends and verified activity." : page === "Catalogue" ? "Manage titles, copies, and shelf locations." : page === "Challenges" ? "Review quests and reader progress." : page === "Rewards" ? "Manage snack products, stock, and reader redemptions." : page === "Readers" ? "Manage members and library cards." : "Verify cards and add reading time."}</p>
+                <p className="admin-page-heading-description">{page === "Overview" ? "A clear view of today’s library activity." : page === "Analytics" ? "Explore reading trends and verified activity." : page === "Catalogue" ? "Manage titles, copies, and shelf locations." : page === "Challenges" ? "Review quests and reader progress." : page === "Rewards" ? "Manage products, inventory, and redemptions." : page === "Readers" ? "Manage members and library cards." : "Verify cards and add reading time."}</p>
               </div>
+              {page === "Rewards" && <button type="button" onClick={() => setCounterOpen(true)} className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl border border-[#f0bb45] bg-[#f9d219] px-4 text-sm font-bold text-[#3f2516] shadow-[0_8px_24px_rgba(196,128,12,.25)] transition hover:brightness-105 focus-visible:outline-2 focus-visible:outline-[#c4800c] active:scale-[.98] sm:ml-auto sm:w-auto"><Gift size={17}/>Redeem for a Reader</button>}
             </header>
             {error && (
               <div
@@ -315,6 +318,7 @@ export function AdminDashboard() {
               </div>
             )}
             {content}
+            {counterOpen && <CounterRewardRedemption data={data} onComplete={refresh} onClose={() => setCounterOpen(false)} />}
           </div>
         </section>
         {drawer && (
@@ -1406,6 +1410,7 @@ function ReaderDetailsDrawer({ entry, close, run }: {
   const [firstName, setFirstName] = useState(reader.first_name);
   const [lastName, setLastName] = useState(reader.last_name);
   const [birthday, setBirthday] = useState(reader.birthday ?? "");
+  const [membershipType, setMembershipType] = useState(reader.membership_type ?? "");
   const [cardUid, setCardUid] = useState(libraryCard?.librarycard_rfid ?? "");
   const [saving, setSaving] = useState(false);
   useEffect(() => {
@@ -1441,7 +1446,7 @@ function ReaderDetailsDrawer({ entry, close, run }: {
         const previousCardUid = normalizePhysicalCardUid(libraryCard?.librarycard_rfid ?? "");
         const cardChanged = Boolean(normalizedCardUid && normalizedCardUid !== previousCardUid);
         const ok = await run(async () => {
-          const profileResult = await replacementDb().rpc("admin_update_reader_profile", { p_user_id: reader.user_id, p_first_name: firstName.trim(), p_last_name: lastName.trim(), p_birthdate: birthday });
+          const profileResult = await replacementDb().rpc("admin_update_reader_profile", { p_user_id: reader.user_id, p_first_name: firstName.trim(), p_last_name: lastName.trim(), p_birthdate: birthday, p_membership_type: membershipType || null });
           if (profileResult.error || !cardChanged) return profileResult;
           return replacementDb().rpc("admin_assign_library_card", { p_user_id: reader.user_id, p_rfid: normalizedCardUid });
         }, cardChanged ? "Reader profile and library card updated" : "Reader profile updated");
@@ -1457,6 +1462,7 @@ function ReaderDetailsDrawer({ entry, close, run }: {
           <ReaderDetail label="Birthday" value={reader.birthday ? new Date(reader.birthday).toLocaleDateString() : "Not provided"} />
         </div>
         {usesReplacementSchema && <fieldset disabled={saving} className="mt-6 grid gap-4 rounded-xl border border-[#eadfd3] bg-white p-4 sm:grid-cols-2 sm:p-5"><legend className="px-2 font-serif text-lg font-semibold">Edit reader information</legend><label className="text-xs font-bold">First name<input required maxLength={255} value={firstName} onChange={event => setFirstName(event.target.value)} className="mt-2 min-h-11 w-full rounded-lg border border-[#d8c3ad] px-3 text-sm font-normal" /></label><label className="text-xs font-bold">Last name<input required maxLength={255} value={lastName} onChange={event => setLastName(event.target.value)} className="mt-2 min-h-11 w-full rounded-lg border border-[#d8c3ad] px-3 text-sm font-normal" /></label><label className="text-xs font-bold sm:col-span-2">Birthday<input required type="date" max={new Date().toISOString().slice(0, 10)} value={birthday} onChange={event => setBirthday(event.target.value)} className="mt-2 min-h-11 w-full rounded-lg border border-[#d8c3ad] px-3 text-sm font-normal" /></label></fieldset>}
+        {usesReplacementSchema && <label className="mt-5 block rounded-xl border border-[#eadfd3] bg-white p-5 text-xs font-bold">Membership<select value={membershipType} disabled={saving} onChange={event => setMembershipType(event.target.value)} className="mt-2 min-h-11 w-full rounded-lg border border-[#d8c3ad] bg-white px-3 text-sm font-normal"><option value="" disabled>Not activated</option><option value="Wanderer">Wanderer</option><option value="Guild Member">Guild Member</option><option value="Guild Adventurer">Guild Adventurer</option></select><span className="mt-2 block font-normal text-[#8d735e]">Changes preserve the current time balance, membership status, and expiry.</span></label>}
         <section className="mt-5 rounded-xl border border-[#eadfd3] bg-[#faf6ef] p-4 sm:p-5" aria-labelledby="library-card-information-title">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 id="library-card-information-title" className="font-serif text-lg font-semibold text-[#543822]">Library Card Information</h3>

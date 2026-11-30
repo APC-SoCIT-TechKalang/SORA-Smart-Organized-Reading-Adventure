@@ -16,7 +16,7 @@ export function GameHUD() {
   const [myProfileOpen, setMyProfileOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const { session, profile, coins, rank, setSection, signOut, busy, readerAccess } = useGame();
-  const displayName = profile?.first_name || session?.user.user_metadata?.first_name || 'Reader';
+  const displayName = profile?.username || 'Reader';
   const initial = displayName.slice(0, 1).toUpperCase();
   const closeAuth = useCallback(() => setMode(null), []);
 

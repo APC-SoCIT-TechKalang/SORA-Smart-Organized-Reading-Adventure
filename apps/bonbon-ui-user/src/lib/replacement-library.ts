@@ -1,6 +1,7 @@
 import type { Session } from '@supabase/supabase-js';
 import type { Commission, Volume } from '../types/library';
 import { database } from './supabase';
+import { normalizeGenreLabels } from '../../../../shared/catalog-genres';
 
 export const usesReplacementSchema = import.meta.env.VITE_SORA_SCHEMA === 'sora_v2';
 
@@ -25,6 +26,7 @@ interface ReplacementBook {
 
 interface ReplacementUser {
   id: string;
+  username: string;
   first_name: string;
   last_name: string;
   birthdate: string;
@@ -34,6 +36,7 @@ interface ReplacementUser {
 
 interface ReplacementReadingActivity {
   session_id: number; copy_id: number; book_id: number;
+  book_title?: string;
   started_at: string; returned_at: string | null; total_reading_minutes: number | null;
 }
 
@@ -51,7 +54,7 @@ export interface RedemptionReceipt { redemption_id:number; reference:string; rew
 
 export interface ReplacementLibraryData {
   volumes: Volume[];
-  profile: { user_id: string; first_name: string; last_name: string; birthday: string | null; bio: null } | null;
+  profile: { user_id: string; username: string; first_name: string; last_name: string; birthday: string | null; bio: null } | null;
   logs: { reading_log_id: number; session_id?: number; copy_id?: number; book_id: number; started_at: string; returned_at: string | null; total_reading_minutes: number | null }[];
   rank: string;
   rankPoints: number;
@@ -71,7 +74,8 @@ const api = () => database().schema('sora_v2');
 async function readAll<T>(table: string, columns: string, order: string): Promise<T[]> {
   const result: T[] = [];
   for (let offset = 0; ; offset += 500) {
-    const { data, error } = await api().from(table).select(columns).order(order).range(offset, offset + 499);
+    const query = api().from(table).select(columns).order(order).range(offset, offset + 499);
+    const { data, error } = await (table === 'books' ? query.is('archived_at', null) : query);
     if (error) throw error;
     result.push(...(data as unknown as T[]));
     if (data.length < 500) return result;
@@ -80,7 +84,7 @@ async function readAll<T>(table: string, columns: string, order: string): Promis
 
 function toVolume(book: ReplacementBook, signedIn: boolean, publicAvailable?: number): Volume {
   return {
-    physicalCopies: signedIn ? (book.book_copies ?? []).map(copy => ({ copyId: copy.copy_id, status: copy.copy_status, shelfLocation: copy.shelf_location })) : undefined,
+    physicalCopies: signedIn ? (book.book_copies ?? []).filter(copy => copy.copy_status !== 'Withdrawn').map(copy => ({ copyId: copy.copy_id, status: copy.copy_status, shelfLocation: copy.shelf_location })) : undefined,
     id: String(book.book_id),
     archivedAt: book.archived_at,
     seriesName: book.series_name,
@@ -89,7 +93,7 @@ function toVolume(book: ReplacementBook, signedIn: boolean, publicAvailable?: nu
     addedAt: book.created_at,
     title: book.title,
     author: book.authors ? `${book.authors.author_firstname} ${book.authors.author_lastname}`.trim() : 'Unknown author',
-    genre: book.book_genre || 'General',
+    genre: normalizeGenreLabels(book.book_genre || '').join(', ') || 'General',
     volume: book.volume_number ?? 0,
     chapters: 0,
     rating: 0,
@@ -145,7 +149,7 @@ export async function loadReplacementLibrary(session: Session | null): Promise<R
     await fetch('/api/quest-cycle', { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}` }, cache: 'no-store' });
   } catch { /* The database dashboard still assigns the safe template fallback. */ }
   const [user, dashboard, activity, rewards, redemptions] = await Promise.all([
-    api().from('users').select('id,first_name,last_name,birthdate,is_active,membership_rank').eq('id', userId).single(),
+    api().from('users').select('id,username,first_name,last_name,birthdate,is_active,membership_rank').eq('id', userId).single(),
     api().rpc('reader_quest_dashboard'),
     api().rpc('reader_book_activity'),
     api().from('rewards').select('reward_id,reward_name,reward_category,points_cost,stock_quantity,is_available,image_url').order('points_cost'),
@@ -161,7 +165,7 @@ export async function loadReplacementLibrary(session: Session | null): Promise<R
   if (!profile.is_active) throw new Error('This reader account has been deactivated. Ask library staff for help.');
   return {
     ...base,
-    profile: { user_id: profile.id, first_name: profile.first_name,
+    profile: { user_id: profile.id, username: profile.username, first_name: profile.first_name,
       last_name: profile.last_name, birthday: profile.birthdate, bio: null },
     logs: (activity.data as ReplacementReadingActivity[]).map(item => ({
       reading_log_id: -((item.session_id * 1000000) + item.copy_id),
