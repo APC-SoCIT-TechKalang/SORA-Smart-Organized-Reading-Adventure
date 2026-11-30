@@ -1,7 +1,8 @@
+import { standardCatalogTitle } from '../../../../shared/catalog-display-title.mjs';
 import type { Session } from '@supabase/supabase-js';
 import type { Commission, Volume } from '../types/library';
 import { database } from './supabase';
-import { normalizeGenreLabels } from '../../../../shared/catalog-genres';
+import { catalogFacets } from '../../../../shared/catalog-genres';
 
 export const usesReplacementSchema = import.meta.env.VITE_SORA_SCHEMA === 'sora_v2';
 
@@ -91,11 +92,11 @@ function toVolume(book: ReplacementBook, signedIn: boolean, publicAvailable?: nu
     archivedAt: book.archived_at,
     seriesName: book.series_name,
     bookType: book.book_type,
-    themes: book.themes,
+    themes: catalogFacets(book.book_genre || '', book.themes || '').themes.join(', '),
     addedAt: book.created_at,
-    title: book.title,
+    title: standardCatalogTitle(book.title, book.series_name, book.volume_number, book.book_type),
     author: book.authors ? `${book.authors.author_firstname} ${book.authors.author_lastname}`.trim() : 'Unknown author',
-    genre: normalizeGenreLabels(book.book_genre || '').join(', ') || 'General',
+    genre: catalogFacets(book.book_genre || '').genres.join(', ') || 'General',
     volume: book.volume_number ?? 0,
     chapters: 0,
     rating: 0,

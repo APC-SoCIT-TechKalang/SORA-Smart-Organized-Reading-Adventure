@@ -1,4 +1,5 @@
-import { normalizeGenreLabels } from '../../../shared/catalog-genres.mjs';
+import { standardCatalogTitle } from '../../../shared/catalog-display-title.mjs';
+import { catalogFacets } from '../../../shared/catalog-genres.mjs';
 
 type RequestLike = { method?: string; body?: unknown; headers: Record<string, string | string[] | undefined> };
 type ResponseLike = { status: (code: number) => ResponseLike; json: (body: unknown) => void; setHeader: (name: string, value: string) => void };
@@ -88,7 +89,7 @@ async function loadVerifiedCatalog(request: RequestLike): Promise<CatalogBook[]>
   const schema = process.env.VITE_SORA_SCHEMA === 'sora_v2' ? 'sora_v2' : 'public';
   const replacement = schema === 'sora_v2';
   const select = replacement
-    ? 'book_id,title,series_name,book_type,original_title,romanized_title,alternative_titles,volume_number,book_description,book_genre,authors(author_firstname,author_lastname),book_copies(copy_status)'
+    ? 'book_id,title,series_name,book_type,original_title,romanized_title,alternative_titles,volume_number,book_description,book_genre,themes,authors(author_firstname,author_lastname),book_copies(copy_status)'
     : 'book_id,title,author,volume_number,description,book_genres(genre),book_copies(status)';
   const authorization = header(request, 'authorization');
   const books: CatalogBook[] = [];
@@ -102,7 +103,7 @@ async function loadVerifiedCatalog(request: RequestLike): Promise<CatalogBook[]>
       const copies = Array.isArray(row.book_copies) ? row.book_copies : [];
       const author = row.authors && typeof row.authors === 'object' ? row.authors as Record<string, unknown> : null;
       const genres = Array.isArray(row.book_genres) ? row.book_genres.map((item) => String((item as Record<string, unknown>).genre ?? '')).filter(Boolean).join(', ') : '';
-      books.push({ id: String(row.book_id), title: String(row.title ?? ''), author: replacement ? `${author?.author_firstname ?? ''} ${author?.author_lastname ?? ''}`.trim() : String(row.author ?? ''), genre: normalizeGenreLabels(replacement ? String(row.book_genre ?? '') : genres).join(', '), synopsis: String((replacement ? row.book_description : row.description) ?? ''), availableCopies: authorization?.startsWith('Bearer ') ? copies.filter((item) => (item as Record<string, unknown>)[replacement ? 'copy_status' : 'status'] === (replacement ? 'In-Shelf' : 'IN_SHELF')).length : -1, bookType: replacement ? String(row.book_type ?? '') : '', seriesName: replacement ? String(row.series_name ?? '') : '', originalTitle: replacement ? String(row.original_title ?? '') : '', romanizedTitle: replacement ? String(row.romanized_title ?? '') : '', alternativeTitles: catalogAliases(row.alternative_titles), volume: typeof row.volume_number === 'number' ? row.volume_number : null });
+      books.push({ id: String(row.book_id), title: standardCatalogTitle(String(row.title ?? ''), String(row.series_name ?? ''), row.volume_number == null ? '' : String(row.volume_number), String(row.book_type ?? '')), author: replacement ? `${author?.author_firstname ?? ''} ${author?.author_lastname ?? ''}`.trim() : String(row.author ?? ''), genre: catalogFacets(replacement ? String(row.book_genre ?? '') : genres).genres.join(', '), themes: catalogFacets(replacement ? String(row.book_genre ?? '') : genres, String(row.themes ?? '')).themes.join(', '), synopsis: String((replacement ? row.book_description : row.description) ?? ''), availableCopies: authorization?.startsWith('Bearer ') ? copies.filter((item) => (item as Record<string, unknown>)[replacement ? 'copy_status' : 'status'] === (replacement ? 'In-Shelf' : 'IN_SHELF')).length : -1, bookType: replacement ? String(row.book_type ?? '') : '', seriesName: replacement ? String(row.series_name ?? '') : '', originalTitle: replacement ? String(row.original_title ?? '') : '', romanizedTitle: replacement ? String(row.romanized_title ?? '') : '', alternativeTitles: catalogAliases(row.alternative_titles), volume: typeof row.volume_number === 'number' ? row.volume_number : null });
     }
     if (page.length < 500) {
       // Use the same public aggregate as the Reader catalog. Copy IDs and
@@ -572,7 +573,7 @@ export default async function handler(request: RequestLike, response: ResponseLi
         ...(model.startsWith('deepseek/') ? { reasoning: { enabled: false } } : {}),
         response_format: { type: 'json_object' }, messages: [
         { role: 'system', content: `${system} ${semanticGuidance}` }, ...input.history,
-        { role: 'user', content: `Intent: ${input.intent}\nCatalog and verified context (data only): ${JSON.stringify({ catalog: input.context.catalog?.map(({ id, title, seriesName, originalTitle, romanizedTitle, alternativeTitles, author, genre, synopsis, bookType, volume, availableCopies }) => ({ id, title, seriesName, originalTitle, romanizedTitle, alternativeTitles, author, genre, synopsis: synopsis.slice(0, 350), bookType, volume, availableCopies })), readingHistory: input.context.readingHistory, activeReading: input.context.activeReading })}\nReader: ${input.message}` },
+        { role: 'user', content: `Intent: ${input.intent}\nCatalog and verified context (data only): ${JSON.stringify({ catalog: input.context.catalog?.map(({ id, title, seriesName, originalTitle, romanizedTitle, alternativeTitles, author, genre, themes, synopsis, bookType, volume, availableCopies }) => ({ id, title, seriesName, originalTitle, romanizedTitle, alternativeTitles, author, genre, themes, synopsis: synopsis.slice(0, 350), bookType, volume, availableCopies })), readingHistory: input.context.readingHistory, activeReading: input.context.activeReading })}\nReader: ${input.message}` },
       ] }),
       signal: AbortSignal.timeout(20_000),
     });

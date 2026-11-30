@@ -5,15 +5,24 @@ import { createRequire } from 'node:module';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { runInNewContext } from 'node:vm';
+import { createHash } from 'node:crypto';
 
 const [capture, baseline] = process.argv.slice(2);
 if (!capture || !baseline) throw Error('Usage: node scripts/replay-isbn-lookup.mjs <capture directory> <baseline directory>');
 const root = resolve('.');
 const requireLocal = createRequire(join(root, 'apps/admin-dashboard/package.json'));
 const ts = requireLocal('typescript');
-const rows = JSON.parse(readFileSync(join(capture, 'cohort.json'), 'utf8'));
+const recorded = existsSync(join(capture, 'responses'));
+const rows = recorded ? JSON.parse(readFileSync(join(capture, 'isbns.json'), 'utf8').replace(/^\uFEFF/, '')).map(isbn => ({isbn})) : JSON.parse(readFileSync(join(capture, 'cohort.json'), 'utf8'));
 const publisherPages = new Map(rows.filter(row => row.status === 200).map(row => [row.isbn, { ...row, html: readFileSync(join(capture, `${row.isbn}.html`), 'utf8') }]));
-const index = readFileSync(join(capture, 'yen.xml'), 'utf8');
+const index = existsSync(join(capture, 'yen.xml')) ? readFileSync(join(capture, 'yen.xml'), 'utf8') : '';
+const capturedResponse = url => {
+  const id = createHash('sha256').update(String(url)).digest('hex');
+  const file = join(capture, 'responses', id + '.json');
+  if (!recorded || !existsSync(file)) return null;
+  const details = JSON.parse(readFileSync(file, 'utf8'));
+  return new Response(details.status === 204 ? null : readFileSync(join(capture, 'responses', id + '.body')), { status: details.status, headers: details.headers });
+};
 const fields = ['title', 'author', 'contributors', 'original_title', 'romanized_title', 'alternative_titles', 'series_name', 'volume_number', 'publisher', 'imprint', 'publication_date', 'book_type', 'format', 'binding', 'age_rating', 'genres', 'themes', 'demographic', 'description', 'cover_image_url'];
 const required = ['title', 'author', 'age_rating', 'genres', 'book_type'];
 const filled = (metadata, field) => Boolean(metadata?.[field] && (field !== 'book_type' || ['Manga', 'Light Novel', 'Adult Manga'].includes(metadata[field])));
@@ -30,6 +39,7 @@ function system(codeRoot) {
   async function replayFetch(address) {
     const url = new URL(address);
     counters[url.hostname] = (counters[url.hostname] ?? 0) + 1;
+    if (recorded) return capturedResponse(address) ?? new Response(null, { status: 404 });
     if (url.hostname === 'yenpress.com' && url.pathname === '/sitemap.xml') return new Response(index);
     const isbn = url.searchParams.get('isbn') || url.pathname.match(/^\/titles\/(\d{13})-/)?.[1];
     const page = publisherPages.get(isbn);
@@ -60,7 +70,7 @@ function system(codeRoot) {
     const start = performance.now();
     const result = await POST(new Request('http://localhost/api/catalog/lookup', { method: 'POST', headers: { authorization: 'Bearer fixture' }, body: JSON.stringify({ isbn, seriesBatch: true }) }));
     const payload = await result.json();
-    return { status: result.status, metadata: payload.metadata, review: payload.reviewFields ?? [], calls: counters, latencyMs: performance.now() - start };
+    return { status: result.status, metadata: payload.metadata, review: payload.reviewFields ?? [], enrichment: payload.enrichment, calls: counters, latencyMs: performance.now() - start };
   };
 }
 

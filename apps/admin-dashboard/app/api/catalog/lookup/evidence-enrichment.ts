@@ -11,6 +11,11 @@ const seriesFields = new Set<Field>(['original_title', 'romanized_title', 'alter
 const classification = new Set<Field>(['genres', 'themes']);
 const multi = new Set<Field>(['alternative_titles', 'contributors', 'genres', 'themes']);
 const key = (value: string) => value.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+const literalLabel = (quote: string, label: string) => {
+  const escaped = key(label).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?:^|[^\\p{L}])${escaped}(?:$|[^\\p{L}])`, 'u').test(key(quote)) &&
+    !new RegExp(`\\b(?:no|not|without|lacks?)\\s+(?:\\w+\\s+)?${escaped}\\b`, 'i').test(quote);
+};
 const storySignals: Record<string, RegExp> = {
   Sports: /\b(?:sports?|volleyball|basketball|baseball|soccer|football|athletes?|boxing)\b/i,
   Mystery: /\b(?:mystery|detective|investigat\w*|whodunit)\b/i,
@@ -20,6 +25,11 @@ const storySignals: Record<string, RegExp> = {
   Horror: /\b(?:horror|nightmare|terrifying|haunted)\b/i,
   'Science Fiction': /\b(?:science fiction|sci.fi|spacecraft|interstellar)\b/i,
   Adventure: /\b(?:adventure|expedition|quest)\b/i,
+  Supernatural: /\b(?:supernatural|cursed spirits?|exorcists?|ghosts?|demons?)\b/i,
+  Drama: /\b(?:drama|bullying|betrayal|tragic|trauma|redemption)\b/i,
+  Psychological: /\b(?:psychological|mental health|mind games|psychological manipulation)\b/i,
+  'Slice of Life': /\b(?:slice.of.life|everyday life|daily life)\b/i,
+  Thriller: /\b(?:thriller|suspense|cat.and.mouse)\b/i,
 };
 const themeSignals: Record<string, RegExp> = {
   Teamwork: /\b(?:work(?:s|ing)? together|teamwork|join(?:s)? forces)\b/i,
@@ -27,6 +37,12 @@ const themeSignals: Record<string, RegExp> = {
   Grief: /\b(?:grief|mourn(?:s|ing)?|griev(?:es|ing))\b/i,
   'Coming of Age': /\bcoming.of.age\b/i,
   'Found Family': /\b(?:found family|chosen family)\b/i,
+  Revenge: /\b(?:revenge|vengeance|avenge\w*)\b/i,
+  Family: /\b(?:family|siblings?|parent\w*|father|mother)\b/i,
+  Survival: /\b(?:survival|survive\w*|staying alive)\b/i,
+  'School Life': /\b(?:school life|classmates?|high school|middle school)\b/i,
+  'Military Conflict': /\b(?:military|battlefield|armed conflict|warfare)\b/i,
+  'Political Intrigue': /\b(?:political intrigue|conspirac\w*|power struggle)\b/i,
 };
 
 export function synopsisNeedsTranslation(value: string) {
@@ -143,8 +159,8 @@ export function validateEvidenceSuggestions(raw: unknown, tasks: EnrichmentTask[
       value = labels[0];
       const direct = evidence.field === field && (field === 'genres' ? normalizeGenreLabels([evidence.excerpt]) : [evidence.excerpt]).some(label => key(label) === key(value));
       const sourced = evidence.field === 'description' && (field === 'genres'
-        ? storySignals[value]?.test(item.quote)
-        : key(item.quote) === key(value) || Object.entries(themeSignals).some(([label, pattern]) => key(label) === key(value) && pattern.test(item.quote!)));
+        ? storySignals[value]?.test(item.quote) || literalLabel(item.quote, value)
+        : literalLabel(item.quote, value) || Object.entries(themeSignals).some(([label, pattern]) => key(label) === key(value) && pattern.test(item.quote!)));
       if (!direct && !sourced) return [];
       review = !direct;
     } else {

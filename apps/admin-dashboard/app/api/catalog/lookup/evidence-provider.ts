@@ -24,8 +24,8 @@ function seriesEvidenceKey(task: EnrichmentTask, evidence: EnrichmentTask['evide
 export async function enrichFromEvidence(requested: EnrichmentTask[], refresh = false, diagnostics?: EnrichmentDiagnostics) {
   let tasks = requested;
   if (!tasks.length) return [];
-  const configured = process.env.CATALOG_OPENROUTER_MODEL?.trim() ?? '';
-  const model = /^[a-z0-9._-]+\/[a-z0-9._:-]+$/i.test(configured) ? configured : 'openai/gpt-6-luna';
+  const configured = process.env.CATALOG_OPENROUTER_MODEL?.trim() || process.env.OPENROUTER_MODEL?.trim() || '';
+  const model = !configured.startsWith('sk-') && /^[a-z0-9._-]+\/[a-z0-9._:-]+$/i.test(configured) ? configured : 'openai/gpt-6-luna';
   if (diagnostics) diagnostics.model = model;
   const reused: Result = [];
   if (!refresh) {

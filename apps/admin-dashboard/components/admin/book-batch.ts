@@ -1,10 +1,12 @@
 import { recoverSeriesMetadata, seriesKey, type SeriesEvidence } from '../../app/api/catalog/lookup/series-recovery.ts';
 import type { FormMetadata } from '../../app/api/catalog/lookup/metadata.ts';
 import { normalizeAgeRating } from "../../lib/age-rating.ts";
-import { genreNeedsReview, normalizeGenreLabels } from "../../../../shared/catalog-genres.ts";
+import { genreNeedsReview, catalogFacets } from "../../../../shared/catalog-genres.ts";
 import { isNonphysicalEditionFormat } from "../../../../shared/catalog-format.ts";
 
 export type BulkBookRow = {
+  editedFields?: string[];
+  unsupportedAgeRating?: boolean;
   diagnosticReport?: import("../../lib/enrichment-diagnostic-report.ts").EnrichmentReport;
   seriesEvidence?: SeriesEvidence;
   queueId?: string;
@@ -104,7 +106,7 @@ export function parseBookBatch(text: string): BulkBookRow[] {
       publisher: column(record, "publisher"),
       publication_date: column(record, "publicationdate"),
       imprint: column(record, "imprint"),
-      genre: normalizeGenreLabels(column(record, "genre")).join(", "), tags: column(record, "tags", "themes"),
+      genre: catalogFacets(column(record, "genre")).genres.join(", "), tags: catalogFacets(column(record, "genre"), column(record, "tags", "themes")).themes.join(', '),
       reviewReasons: genreNeedsReview(column(record, "genre")) ? ["genre"] : [],
       demographic: column(record, "demographic"),
       description: column(record, "description", "synopsis"),
@@ -125,6 +127,7 @@ export function parseBookBatch(text: string): BulkBookRow[] {
 
 export function bulkRowError(row: BulkBookRow) {
   if (isNonphysicalEditionFormat(row.format)) return "Digital edition. Scan the ISBN printed on the physical book.";
+  if (row.unsupportedAgeRating) return "The source rating is not supported by the current reader access categories. Do not downgrade it; ask an administrator.";
   if (row.archived) return "Restore this archived edition or remove it from the queue before registration.";
   if (!validBookIsbn(row.isbn)) return "Enter a valid ISBN-10 or ISBN-13.";
   if (!Number.isInteger(row.quantity) || row.quantity < 1 || row.quantity > 100) return "Quantity must be between 1 and 100 copies per row.";
@@ -136,6 +139,31 @@ export function bulkRowError(row: BulkBookRow) {
   if (!row.existingBookId && !["Manga", "Light Novel", "Adult Manga"].includes(row.book_type)) return "Choose a book type.";
   if (row.reviewReasons?.length && !row.reviewed) return `Review ${row.reviewReasons.join(", ")} and confirm the metadata.`;
   return "";
+}
+
+/** A librarian explicitly assigns one rating only to selected, unrated rows. */
+export function assignMissingQueueRatings(rows: BulkBookRow[], selected: ReadonlySet<string>, rating: string): BulkBookRow[] {
+  const value = normalizeAgeRating(rating);
+  if (!value) return rows;
+  return rows.map(row => row.queueId && selected.has(row.queueId) && !row.age_rating && !row.existingBookId && !row.unsupportedAgeRating
+    ? { ...row, age_rating: value, editedFields: [...new Set([...(row.editedFields ?? []), 'age_rating'])], reviewReasons: row.reviewReasons?.filter(reason => reason !== 'age rating') }
+    : row);
+}
+
+export function mergeLookupIntoQueue(row: BulkBookRow, found: BulkBookRow): BulkBookRow {
+  const next = { ...row };
+  const preserve = new Set(['quantity', 'queueId', 'shelf_location', 'condition_notes', 'acquisition_date', ...(row.editedFields ?? [])]);
+  for (const [field, value] of Object.entries(found)) {
+    if (preserve.has(field)) continue;
+    if (value !== undefined && value !== '' || ['reviewReasons', 'metadataValidated', 'reviewed', 'unsupportedAgeRating', 'diagnosticReport', 'seriesEvidence'].includes(field)) {
+      (next as unknown as Record<string, unknown>)[field] = value;
+    }
+  }
+  // Physical/digital identity is a protection, never a librarian-editable override.
+  if (found.format === 'Digital' || row.format === 'Digital') next.format = 'Digital';
+  else if (found.format === 'Physical' && /^(?:Paperback|Hardcover)$/.test(row.format)) next.format = row.format;
+  next.reviewed = false;
+  return next;
 }
 
 export function markAllBooksReviewed(rows: BulkBookRow[]): BulkBookRow[] {
@@ -157,7 +185,7 @@ export function normalizeBookIsbn(input: string) {
 }
 
 export function cleanBookGenres(input: string) {
-  return normalizeGenreLabels(input);
+  return catalogFacets(input).genres;
 }
 
 export function catalogGenreSummary(input: string, limit = 100) {

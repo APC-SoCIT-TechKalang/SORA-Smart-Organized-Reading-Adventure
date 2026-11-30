@@ -1,7 +1,15 @@
 import { catalogProviderFetch } from '../../../../lib/catalog-provider-fetch.ts';
+import { normalizeAgeRating } from '../../../../lib/age-rating.ts';
+import { distributorEdition, sevenSeasEdition, vizEdition } from './additional-editions.ts';
 import { isNonphysicalEditionFormat } from '../../../../../../shared/catalog-format.ts';
-import { googleAdapter, cleanHtml, professionalSynopsis, normalizeGenreLabels, normalizeContributorCredits, normalizeIsbn, type BookMetadata } from './metadata.ts';
+import { googleAdapter, cleanHtml, professionalSynopsis, normalizeGenreLabels, normalizeContributorCredits, normalizeIsbn, mergeMetadata, type BookMetadata } from './metadata.ts';
 const text=(s:string)=>cleanHtml(s).replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n))).replace(/&#x([a-f0-9]+);/gi,(_,n)=>String.fromCodePoint(parseInt(n,16))).replace(/&quot;/g,'"').replace(/&apos;|&#39;/g,"'").replace(/&amp;/g,'&').trim();
+
+function combineEditions(primary: BookMetadata, secondary: BookMetadata) {
+  const record = mergeMetadata(primary, secondary);
+  record.editionSources = [...(primary.editionSources ?? [primary]), ...(secondary.editionSources ?? [secondary])];
+  return record;
+}
 
 const distributorGenres: Record<string, string[]> = {
   'fantasy, sci-fi, & dystopian': ['Fantasy', 'Science Fiction', 'Dystopian'],
@@ -14,11 +22,7 @@ const storyGenres = /^(?:action|adventure|comedy|crime|drama|dystopian|fantasy|h
 const ancillaryProduct = /\b(?:activity book|coloring book|card game|role.playing game|rulebook|character encyclopedia|art book)\b/i;
 
 export function editionAgeRating(label: string): string {
-  const rating = label.replace(/\s+/g, " ").trim();
-  if (/^(?:(?:ages? )?16\+?|OT(?: \(Older Teen\))?|Older Teen(?: \(16\+\))?|Teen Plus|T\+)$/i.test(rating)) return "16";
-  if (/^(?:(?:ages? )?13\+?|T(?: \(Teen\))?|Teen(?: \(13\+\))?)$/i.test(rating)) return "13";
-  if (/^(?:0|All Ages|Everyone|E(?: \(Everyone\))?)$/i.test(rating)) return "0";
-  return "";
+  return normalizeAgeRating(label.replace(/\s+/g, ' ').trim());
 }
 export function publisherAdapter(html:string,isbn:string):BookMetadata|null {
  // Related results also have data-isbn. Only accept the main book detail.
@@ -48,7 +52,8 @@ export function publisherAdapter(html:string,isbn:string):BookMetadata|null {
  const component=(key:string)=>text(html.match(new RegExp('data-component="book-detail-meta-'+key+'"[^>]*>([\\s\\S]*?)<\\/[^>]+>','i'))?.[1]||'');
  record.publisher=component('division');record.publicationDate=component('onsale').replace(/^On sale\s*/i,'');
  record.imprint=component('imprint') || record.publisher;
- const ratingLabels = [component('age-rating'), component('content-rating'), meta('contentRating')].filter(Boolean);
+ const explicitMinimum = meta('description').match(/(?:^|[.!?]\s*)(?:Recommended for |For )?((?:Ages? )?\d{1,2} (?:and|&) up)\.?\s*$/i)?.[1]?.replace('&', 'and');
+ const ratingLabels = [component('age-rating'), component('content-rating'), meta('contentRating'), explicitMinimum].filter((value): value is string => Boolean(value));
  const ratings = new Set(ratingLabels.map(editionAgeRating));
  record.ageRating = ratings.size === 1 ? [...ratings][0] : '';
  record.editionLabels = { age_rating: ratingLabels };
@@ -65,12 +70,16 @@ export async function publisherEdition(isbn:string):Promise<BookMetadata|null>{
  const url = 'https://www.penguinrandomhouseretail.com/book/?isbn=' + encodeURIComponent(isbn);
  try {
    const response = await catalogProviderFetch(url);
-   if (!response.ok) return null;
+   if (!response.ok) return distributorEdition(isbn);
    const html = await response.text();
    const record = html.length < 2000000 ? publisherAdapter(html, isbn) : null;
    if (record) record.sourceUrl = url;
-   return record;
- } catch { return null; }
+   if (record && !record.authors.length) {
+     const fallback = await distributorEdition(isbn);
+     if (fallback) return combineEditions(record, fallback);
+   }
+   return record ?? distributorEdition(isbn);
+ } catch { return distributorEdition(isbn); }
 }
 
 export function yenPressAdapter(html:string,isbn:string):BookMetadata|null {
@@ -116,6 +125,7 @@ const yenOrigin = 'https://yenpress.com';
 const indexTtl = 24 * 60 * 60 * 1000;
 let yenIndex: { expires: number; editions: Map<string, string> } | undefined;
 let yenIndexRequest: Promise<Map<string, string>> | undefined;
+let yenRetryAt = 0;
 
 export function parseYenEditionIndex(xml: string): Map<string, string> {
   const editions = new Map<string, string>();
@@ -150,11 +160,12 @@ export async function fetchYenEditionPaths(): Promise<[string, string][]> {
 async function yenEditionIndex(load = fetchYenEditionPaths): Promise<Map<string, string>> {
   if (yenIndex && yenIndex.expires > Date.now()) return yenIndex.editions;
   if (yenIndexRequest) return yenIndexRequest;
+  if (Date.now() < yenRetryAt) return yenIndex?.editions ?? new Map<string, string>();
   yenIndexRequest = load().then(paths => {
     const editions = new Map(paths.map(([isbn, path]) => [isbn, yenOrigin + path]));
     yenIndex = { editions, expires: Date.now() + indexTtl };
     return editions;
-  }).catch(() => yenIndex?.editions ?? new Map<string, string>());
+  }).catch(() => { yenRetryAt = Date.now() + 60_000; return yenIndex?.editions ?? new Map<string, string>(); });
   try { return await yenIndexRequest; }
   finally { yenIndexRequest = undefined; }
 }
@@ -162,8 +173,19 @@ async function yenEditionIndex(load = fetchYenEditionPaths): Promise<Map<string,
 export async function recoverPublisherEdition(isbn: string, base: BookMetadata, loadIndex = fetchYenEditionPaths, useDistributor = true): Promise<BookMetadata | null> {
   const distributor = useDistributor ? publisherEdition(isbn) : Promise.resolve(null);
   const knownYen = /yen|j-novel/i.test(base.publisher);
-  if (base.publisher && base.title && !knownYen) return distributor;
+  if (base.publisher && base.title && !knownYen) {
+    const record = await distributor;
+    const seven = await sevenSeasEdition(isbn, record ?? base);
+    return record && seven ? combineEditions(record, seven) : record ?? seven;
+  }
 
+  const distributed = await distributor;
+  if (distributed && !/yen|j-novel/i.test(distributed.publisher)) {
+    const viz = await vizEdition(isbn, distributed);
+    if (viz) return combineEditions(viz, distributed);
+    const seven = await sevenSeasEdition(isbn, distributed);
+    return seven ? combineEditions(distributed, seven) : distributed;
+  }
   const yen = (async () => {
   const indexed = (await yenEditionIndex(loadIndex)).get(isbn);
   const candidates = indexed ? [indexed] : [];
@@ -185,5 +207,10 @@ export async function recoverPublisherEdition(isbn: string, base: BookMetadata, 
   }
   return null;
   })();
-  return (await distributor) ?? yen;
+  const yenBook = await yen;
+  const primary = distributed ?? yenBook;
+  const hint = primary ?? base;
+  const seven = await sevenSeasEdition(isbn, hint);
+  if (seven) return primary ? combineEditions(primary, seven) : seven;
+  return primary;
 }

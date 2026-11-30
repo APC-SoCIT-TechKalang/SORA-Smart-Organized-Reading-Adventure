@@ -13,6 +13,7 @@ import { archiveEdition } from "./archive-provider";
 import { cleanSeriesName } from '../../../../../../shared/catalog-identity';
 import { createClient } from "@supabase/supabase-js";
 import { standardCatalogTitle } from "../../../../lib/catalog-title";
+import { normalizeAgeRating } from '../../../../lib/age-rating.ts';
 import {
   type BookMetadata,
   type FormMetadata,
@@ -442,10 +443,10 @@ async function lookup(request: NextRequest) {
         console.error("Catalog source failure", { isbn: canonicalIsbn, source: lookupProviders[index].name });
       }
     }
-    const publisherHint = found.find(result => /yen|j-novel/i.test(result.metadata?.publisher ?? ""))?.metadata;
+    const publisherHint = found.find(result => /yen|j-novel|seven seas|airship/i.test(result.metadata?.publisher ?? ""))?.metadata;
     const publisherMetadata = indexedPublisher ?? (publisherHint ? await recoverPublisherEdition(canonicalIsbn, publisherHint, loadPublisherIndex, false) : null);
     if (publisherMetadata) found.unshift({ metadata: publisherMetadata, source: publisherMetadata.publisher || "Publisher distributor", status: 200 });
-    if (!found.length && !existingMetadata) {
+    if (!existingMetadata && (!found.length || !found.some(item => item.metadata?.authors.length) || !found.some(item => item.metadata?.title))) {
       const recovered = await archiveEdition(canonicalIsbn);
       if (recovered) found.push({ metadata: recovered, source: "Internet Archive", status: 200 });
     }
@@ -591,7 +592,9 @@ async function lookup(request: NextRequest) {
       }
     }
 
-    const exactRecords: EvidenceRecord[] = found.map(item => ({ scope: "edition", source: item.source, metadata: item.metadata! }));
+    const exactRecords: EvidenceRecord[] = found.flatMap(item => (item.metadata!.editionSources ?? [item.metadata!]).map(record => ({
+      scope: 'edition' as const, source: record.sourceUrl ? new URL(record.sourceUrl).hostname : item.source, metadata: record,
+    })));
     const evidence: EvidenceRecord[] = [...exactRecords, ...mangaEnrichments.map(item => ({ scope: "series" as const, source: item.source, metadata: item.metadata! }))];
     const approvedFields = existingMetadata && existing?.needs_review === false ? toFormMetadata(existingMetadata) : undefined;
     const protectedFields = approvedFields ?? (publisherMetadata ? toFormMetadata(publisherMetadata) : undefined);
@@ -601,6 +604,8 @@ async function lookup(request: NextRequest) {
     const { tasks, ratingIssue } = buildEnrichmentPlan(metadata, evidence, {
       protected: protectedFields, volumeConflict: initialIdentity.volumeConflict, bulk: body.seriesBatch, recheck: body.forceAi,
     });
+    const unsupportedAgeRating = evidence.some(record => record.scope === 'edition' && record.metadata.officialEdition &&
+      record.metadata.editionLabels?.age_rating?.some(label => !normalizeAgeRating(label)));
     if (ratingIssue) { metadata.age_rating = ""; fieldSources.age_rating = ""; }
     let aiFields: Array<keyof FormMetadata> = [];
     let aiReview: Array<keyof FormMetadata> = [];
@@ -636,8 +641,7 @@ async function lookup(request: NextRequest) {
     const untranslatedFields = (["contributors", "themes", "demographic"] as const).filter(key => hasJapaneseCharacters(metadata[key]));
     for (const key of untranslatedFields) metadata[key] = "";
     metadata.genres = normalizeGenreLabels(metadata.genres, 10, [metadata.title, metadata.series_name]).join(", ");
-    if (publisherMetadata?.title && !hasJapaneseCharacters(publisherMetadata.title)) metadata.title = publisherMetadata.title;
-    else metadata.title = standardCatalogTitle(metadata.title, metadata.series_name, metadata.volume_number, metadata.book_type);
+    metadata.title = standardCatalogTitle(publisherMetadata?.title && !hasJapaneseCharacters(publisherMetadata.title) ? publisherMetadata.title : metadata.title, metadata.series_name, metadata.volume_number, metadata.book_type);
     if (publisherMetadata?.authors[0] && !hasJapaneseCharacters(publisherMetadata.authors[0])) metadata.author = publisherMetadata.authors[0];
     if (approvedFields) {
       for (const key of Object.keys(approvedFields) as Array<keyof FormMetadata>) {
@@ -685,7 +689,6 @@ async function lookup(request: NextRequest) {
       ...(metadata.series_name && !metadata.volume_number ? ["volume"] : []),
       ...(metadata.volume_number && !metadata.series_name ? ["series"] : []),
       ...untranslatedFields.map(key => formFieldNames[key] || key),
-      ...(!metadata.description ? ["synopsis"] : []),
       ...(["Other", ""].includes(metadata.book_type) ? ["material type"] : []),
       ...(initialIdentity.volumeConflict ? ["conflicting volume"] : []),
       ...aiReview.map(key => formFieldNames[key] || key.replace("_", " ")),
@@ -713,7 +716,7 @@ async function lookup(request: NextRequest) {
       source: existingBookId ? "catalog" : "isbn",
       existingBookId,
       warnings,
-      metadata, seriesEvidence,
+      metadata, seriesEvidence, unsupportedAgeRating,
       enrichment: { ...enrichment, requestedFields: tasks.map(task => task.field), appliedFields: aiFields, reviewFields: aiReview, appliedEvidence },
       diagnosticReport: diagnosticPanelEnabled(process.env) ? sanitizeEnrichmentReport({
         ...enrichment, requestedFields: tasks.map(task => task.field), appliedFields: aiFields,

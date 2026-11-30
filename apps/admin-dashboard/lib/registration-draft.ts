@@ -22,7 +22,8 @@ export function decodeRegistrationDraft(raw: string | null, now = Date.now()): R
       }
       row.quantity = Number(item.quantity);
       for (const key of ['queueId', 'cover_image_url', 'condition_notes', 'acquisition_date'] as const) if (typeof item[key] === 'string') row[key] = item[key];
-      for (const key of ['archived', 'reviewed', 'metadataValidated'] as const) if (typeof item[key] === 'boolean') row[key] = item[key];
+      for (const key of ['archived', 'reviewed', 'metadataValidated', 'unsupportedAgeRating'] as const) if (typeof item[key] === 'boolean') row[key] = item[key];
+      if (Array.isArray(item.editedFields)) row.editedFields = item.editedFields.filter((key): key is string => typeof key === 'string' && Object.hasOwn(row, key));
       for (const key of ['coverCandidates', 'reviewReasons'] as const) if (Array.isArray(item[key]) && item[key].every(v => typeof v === 'string')) row[key] = item[key];
       if (Number.isInteger(item.existingBookId) && Number(item.existingBookId) > 0) row.existingBookId = Number(item.existingBookId);
       return row;
