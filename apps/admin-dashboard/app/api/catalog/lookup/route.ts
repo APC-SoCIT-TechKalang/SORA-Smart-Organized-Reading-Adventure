@@ -1,4 +1,4 @@
-import { discoverSeries } from './series-providers';
+import { discoverSeries, verifiedJapaneseNames } from './series-providers';
 import { fetchYenEditionPaths, recoverPublisherEdition } from './publisher-provider';
 import { recoverSeriesMetadata, sharedSeriesFields, type SeriesEvidence } from './series-recovery';
 import { applyEvidenceSuggestions, buildEnrichmentPlan, synopsisNeedsTranslation, type EvidenceRecord } from './evidence-enrichment';
@@ -67,11 +67,11 @@ const formFieldNames: Record<string, string> = {
   description: "synopsis", cover_image_url: "cover",
 };
 
-async function validatedCoverUrls(urls: string[]) {
+async function validatedCoverUrls(urls: string[], portrait = false) {
   const valid: string[] = [];
   const candidates = [...new Set(urls)].slice(0, 8);
   for (let offset = 0; offset < candidates.length; offset += 3) {
-    const checked = await Promise.all(candidates.slice(offset, offset + 3).map(url => validateCoverUrl(url)));
+    const checked = await Promise.all(candidates.slice(offset, offset + 3).map(url => validateCoverUrl(url, fetch, portrait)));
     valid.push(...checked.filter(Boolean));
   }
   return valid;
@@ -471,10 +471,10 @@ async function lookup(request: NextRequest) {
     const merged = mergeMetadata(primary, ...found.slice(1).map((result) => result.metadata!), ...(existingMetadata && primary !== existingMetadata ? [existingMetadata] : []));
     if (body.action === "find-cover") {
       let urls = await validatedCoverUrls([...(existingMetadata?.coverUrls ?? []), ...merged.coverUrls,
-        `https://images.randomhouse.com/cover/${canonicalIsbn}`]);
+        `https://images.randomhouse.com/cover/${canonicalIsbn}`], isJapanese);
       if (!urls.length) {
         const recovered = await archiveEdition(canonicalIsbn);
-        if (recovered) urls = await validatedCoverUrls(recovered.coverUrls);
+        if (recovered) urls = await validatedCoverUrls(recovered.coverUrls, isJapanese);
       }
       return NextResponse.json({ coverCandidates: urls, isbn: canonicalIsbn, message: urls.length ? "Edition-linked covers found. Review before selecting." : "No usable edition-linked cover was returned. Upload a cover or provide a URL." });
     }
@@ -524,6 +524,45 @@ async function lookup(request: NextRequest) {
 
     const metadata = toFormMetadata(normalized);
     if (isJapanese && hasJapaneseCharacters(metadata.title)) metadata.original_title ||= metadata.title;
+    if (isJapanese && hasJapaneseCharacters(base.title)) {
+      const names = verifiedJapaneseNames(base, mangaEnrichments);
+      if (names.title) {
+        metadata.romanized_title = names.title.value;
+        fieldSources.romanized_title = names.title.source;
+        const nativeSeries = standardCatalogTitle('', base.series, metadata.volume_number, metadata.book_type);
+        if ((!base.series && !metadata.volume_number) || (nativeSeries && metadata.title === nativeSeries)) {
+          metadata.title = names.title.value;
+          fieldSources.title = names.title.source;
+        }
+        if (nativeSeries && metadata.title === names.title.value) {
+          metadata.series_name = names.title.value;
+          fieldSources.series_name = names.title.source;
+        }
+        if (base.series) {
+          const aliases = (metadata.alternative_titles ?? '').split(';').map(value => value.trim()).filter(Boolean);
+          metadata.alternative_titles = [...new Set([base.series, ...aliases])].join('; ');
+        }
+      } else if (mangaEnrichments.length && !base.romanizedTitle) {
+        // A broad series match is useful for discovery but does not attest a reading.
+        metadata.romanized_title = '';
+      }
+      if (names.author && hasJapaneseCharacters(metadata.author)) {
+        const nativeCredit = `${metadata.author} (Original author credit)`;
+        metadata.contributors = [metadata.contributors, nativeCredit].filter(Boolean).join(', ');
+        metadata.author = names.author.value;
+        fieldSources.author = names.author.source;
+      }
+      if (domestic?.metadata && (!names.title || !names.author) && body.useAi !== false) {
+        // Keep the working publisher result independent of NDL availability.
+        // Supplemental bibliography provides phonetics, never a replacement ISBN.
+        const supplemental = await japaneseEdition(canonicalIsbn, 'National Diet Library', AbortSignal.timeout(3000)).catch(() => null);
+        if (supplemental?.metadata) {
+          found.push(supplemental);
+          sources.push(supplemental.source);
+          if (supplemental.metadata.format === 'Digital') metadata.format = 'Digital';
+        }
+      }
+    }
     if (existingMetadata?.format === "Digital") metadata.format = "Digital";
     if (hasJapaneseCharacters(metadata.title) && !isJapanese) {
       metadata.original_title ||= metadata.title;
@@ -684,16 +723,16 @@ async function lookup(request: NextRequest) {
     // must be treated as missing, so the UI can offer title search or upload.
     let coverCandidates = await validatedCoverUrls([...(approvedFields?.cover_image_url ? [approvedFields.cover_image_url] : []), ...normalized.coverUrls,
       `https://images.randomhouse.com/cover/${canonicalIsbn}`,
-      `https://covers.openlibrary.org/b/isbn/${encodeURIComponent(normalized.isbn13)}-L.jpg?default=false`]);
+      `https://covers.openlibrary.org/b/isbn/${encodeURIComponent(normalized.isbn13)}-L.jpg?default=false`], isJapanese);
     if (!coverCandidates.length) {
       const recovered = await archiveEdition(canonicalIsbn);
-      if (recovered) coverCandidates = await validatedCoverUrls(recovered.coverUrls);
+      if (recovered) coverCandidates = await validatedCoverUrls(recovered.coverUrls, isJapanese);
     }
     metadata.cover_image_url = coverCandidates[0] ?? "";
     fieldSources.cover_image_url = coverCandidates.length ? (fieldSources.cover_image_url || sources[0]) : "";
 
     const missing = [
-      ["English title", metadata.title],
+      [isJapanese ? "title" : "English title", metadata.title],
       ["author", metadata.author],
       ["series", metadata.series_name],
       ["volume", metadata.volume_number],

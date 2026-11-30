@@ -5,10 +5,11 @@ export function standardCatalogTitle(title, series = '', volume = '', bookType =
     .replace(/(\b(?:vol(?:ume)?\.?\s*)(\d+(?:\.\d+)?))(?:[,\s]+vol(?:ume)?\.?\s*\2)+\s*$/gi, '$1');
   const name = clean(series).replace(/[,.:\s-]+(?:vol(?:ume)?\.?|book)\s*[,.:\s-]*$/i, '').trim();
   const number = String(volume ?? '').trim();
-  if (!/manga|light novel/i.test(bookType) || !name || /[\u3040-\u30ff\u3400-\u9fff]/u.test(name) ||
+  if (!/manga|light novel/i.test(bookType) || !name ||
       !/^\d+(?:\.\d+)?$/.test(number) || /omnibus|deluxe|collector|edition|\d+\s*[-–]\s*\d+|\d+\s*-in-\s*\d+/i.test(`${display} ${name}`)) return display;
   const comparable = value => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-  const parts = display.match(/^(.*?)[,\s:–—-]+(?:(?:vol(?:ume)?\.?|book)\s*#?\s*)?(\d+(?:\.\d+)?)\s*(?::\s*(.+))?$/i);
+  const parts = display.match(/^(.*?)[,\s:–—-]+(?:(?:vol(?:ume)?\.?|book)\s*#?\s*)?(\d+(?:\.\d+)?)\s*(?::\s*(.+))?$/i)
+    ?? display.match(/^(.*?)\s*第?(\d+)巻$/u);
   if (parts && comparable(parts[1]) === comparable(name) && Number(parts[2]) === Number(number)) {
     display = `${name.replace(/[,\s]+$/, '')}, Vol. ${Number(number)}${parts[3] ? ': ' + parts[3] : ''}`;
   } else if (!display || comparable(display) === comparable(name)) {

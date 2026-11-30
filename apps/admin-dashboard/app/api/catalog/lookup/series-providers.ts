@@ -5,7 +5,23 @@ type SourceResult={metadata:BookMetadata|null;source:string;status:number;reject
 const nameKey = (value: string) => value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 export function creatorCorroborates(base: BookMetadata, candidate: BookMetadata) {
   const credits = [...candidate.authors, ...candidate.contributors.filter(value => /\((?:story|story & art|original creator|author)\)$/i.test(value)).map(value => value.replace(/\s*\([^()]+\)$/, ''))];
-  return base.authors.some(author => credits.some(credit => nameKey(author) === nameKey(credit)));
+  return base.authors.some(author => [...credits, ...(candidate.creatorNames ?? []).map(creator => creator.native)]
+    .some(credit => nameKey(author) === nameKey(credit)));
+}
+
+export function verifiedJapaneseNames(base: BookMetadata, matches: SourceResult[]) {
+  const verified = matches.filter(({ metadata }) => metadata && sameAdaptation(base, metadata) &&
+    titleMatches(base.series || base.title, [metadata.originalTitle]) && creatorCorroborates(base, metadata));
+  const agreed = (choices: Array<{ value: string; source: string }>) => {
+    const latin = choices.filter(({ value }) => /\p{Script=Latin}/u.test(value) && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(value));
+    return latin.length && new Set(latin.map(({ value }) => nameKey(value))).size === 1 ? latin[0] : undefined;
+  };
+  return {
+    title: agreed(verified.map(({ metadata, source }) => ({ value: metadata!.romanizedTitle, source }))),
+    author: base.authors.length === 1 ? agreed(verified.flatMap(({ metadata, source }) =>
+      (metadata!.creatorNames ?? []).filter(({ native }) => nameKey(native) === nameKey(base.authors[0]))
+        .map(({ latin }) => ({ value: latin, source })))) : undefined,
+  };
 }
 function compatible(base: BookMetadata, candidate: BookMetadata) {
   if (sameAdaptation(base, candidate)) return !base.authors.length || !candidate.authors.length || creatorCorroborates(base, candidate);

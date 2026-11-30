@@ -31,7 +31,7 @@ test('special editions, missing volumes and unresolved English identities remain
     assert.equal(standardCatalogTitle(title,'Manga',1,'Manga'),title);
   assert.equal(standardCatalogTitle('Standalone','', '', 'Manga'),'Standalone');
   assert.equal(standardCatalogTitle('Demon Slayer: Stories of Water and Flame, Vol. 1','Demon Slayer',1,'Manga'),'Demon Slayer: Stories of Water and Flame, Vol. 1');
-  assert.equal(standardCatalogTitle('呪術廻戦 1','呪術廻戦',1,'Manga'),'呪術廻戦 1');
+  assert.equal(standardCatalogTitle('架空物語 １','架空物語',1,'Manga'),'架空物語, Vol. 1');
   assert.equal(parseEditionTitle('Kaiju No. 8').volume,'');
   assert.equal(parseEditionTitle('Manga 2024').volume,'');
   assert.equal(parseEditionTitle('Manga Chapter 8').volume,'');

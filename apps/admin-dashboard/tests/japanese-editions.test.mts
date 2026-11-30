@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ndlEdition, shogakukanEdition, japaneseIsbn } from '../app/api/catalog/lookup/japanese-editions.ts';
-import { toFormMetadata } from '../app/api/catalog/lookup/metadata.ts';
+import { aniListAdapter, googleAdapter, toFormMetadata, validateCoverUrl } from '../app/api/catalog/lookup/metadata.ts';
+import { verifiedJapaneseNames } from '../app/api/catalog/lookup/series-providers.ts';
 import { buildEnrichmentPlan, validateEvidenceSuggestions } from '../app/api/catalog/lookup/evidence-enrichment.ts';
 
 const isbn = '9784098506545';
 
 test('publisher recovery requires an edition ISBN field and preserves native title and credits', () => {
   const html = `<h1>架空の物語 ２</h1><div class="author_list"><a href="/author?cd=42">山田太郎</a></div>
+    <meta property="og:image" content="https://shogakukan-comic.jp/book-images/ogp/books/${isbn}.jpg">
+    <img data-src="/book-images/w400/books/${isbn}.jpg"><div class="volume_detail_table">
     <div class="detail_block detail_paper"><table><tr><th>ISBN</th><td>${isbn}</td></tr><tr><th>発売日</th><td>2024/04/15</td></tr></table></div>
     <dl><dt>内容紹介</dt><dd><div>格闘と友情の物語。</div></dd></dl>`;
   assert.equal(japaneseIsbn(isbn), true);
@@ -21,9 +24,46 @@ test('publisher recovery requires an edition ISBN field and preserves native tit
   assert.deepEqual(book.authors, ['山田太郎']);
   assert.equal(book.publicationDate, '2024-04-15');
   assert.equal(book.ageRating, '');
+  assert.deepEqual(book.coverUrls, [`https://shogakukan-comic.jp/book-images/w400/books/${isbn}.jpg`]);
+  assert.deepEqual(shogakukanEdition(html.replace('/w400/', '/ogp/'), isbn)?.coverUrls, []);
+  assert.equal(toFormMetadata(book).title, '架空の物語, Vol. 2');
+  assert.equal(toFormMetadata(book).original_title, '架空の物語 ２');
+  const withRating = (rating: string) => shogakukanEdition(html.replace('</table>', `<tr><th>対象年齢</th><td>${rating}</td></tr></table>`), isbn);
+  assert.equal(withRating('１６歳以上')?.ageRating, '16');
+  assert.equal(withRating('１８歳以上')?.ageRating, '');
+  assert.deepEqual(withRating('１８歳以上')?.editionLabels?.age_rating, ['１８歳以上']);
   const { tasks } = buildEnrichmentPlan(toFormMetadata(book), [{ source: 'Shogakukan', metadata: book, scope: 'edition' }]);
   assert.ok(tasks.some(task => task.field === 'description'));
   assert.ok(!tasks.some(task => task.field === 'romanized_title'));
+});
+
+test('a native title and same creator corroborate a catalog romanization for the same adaptation', () => {
+  const base = { ...googleAdapter({ title: '架空の物語 第２巻', authors: ['山田太郎'] }, isbn), bookType: 'Manga' };
+  const info = { title: { native: '架空の物語', romaji: 'Kakū no Monogatari' }, format: 'MANGA', staff: {
+    edges: [{ role: 'Story & Art', node: { name: { native: '山田 太郎', full: 'Tarō Yamada' } } }],
+  } };
+  const match = (value: typeof info) => ({ metadata: aniListAdapter(value, base), source: 'AniList', status: 200 });
+  assert.equal(toFormMetadata(base).title, '架空の物語, Vol. 2');
+  assert.deepEqual(verifiedJapaneseNames(base, [match(info)]), {
+    title: { value: 'Kakū no Monogatari', source: 'AniList' }, author: { value: 'Tarō Yamada', source: 'AniList' },
+  });
+  assert.equal(verifiedJapaneseNames(base, [match({ ...info, format: 'NOVEL' })]).title, undefined);
+  assert.equal(verifiedJapaneseNames(base, [match({ ...info, staff: { edges: [] } })]).author, undefined);
+  assert.equal(verifiedJapaneseNames(base, [match(info), match({ ...info, title: { ...info.title, romaji: 'Different name' } })]).title, undefined);
+});
+
+test('international cover validation excludes landscape promotional images', async () => {
+  const fakePng = (width: number, height: number) => {
+    const bytes = new Uint8Array(512);
+    bytes.set([137, 80, 78, 71, 13, 10, 26, 10]);
+    new DataView(bytes.buffer).setUint32(16, width);
+    new DataView(bytes.buffer).setUint32(20, height);
+    return async () => new Response(bytes, { headers: { 'Content-Type': 'image/png' } });
+  };
+  const url = 'https://example.org/cover.png';
+  assert.equal(await validateCoverUrl(url, fakePng(1200, 630), true), '');
+  assert.equal(await validateCoverUrl(url, fakePng(400, 569), true), url);
+  assert.equal(await validateCoverUrl(url, fakePng(1200, 630)), url);
 });
 
 test('NDL uses ISBN identifiers, keeps publisher imprints separate, and supplies attested readings for review', () => {

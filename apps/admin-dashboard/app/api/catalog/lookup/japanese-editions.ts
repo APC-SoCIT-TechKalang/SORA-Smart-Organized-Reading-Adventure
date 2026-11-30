@@ -1,5 +1,6 @@
 import { catalogProviderFetch } from '../../../../lib/catalog-provider-fetch.ts';
 import { retryAfterMs } from '../../../../lib/catalog-retry.ts';
+import { normalizeAgeRating } from '../../../../lib/age-rating.ts';
 import { cleanHtml, googleAdapter, hasJapaneseCharacters, sameIsbn, type BookMetadata } from './metadata.ts';
 
 const shogakukan = 'https://shogakukan-comic.jp';
@@ -24,8 +25,19 @@ export function shogakukanEdition(html: string, isbn: string): BookMetadata | nu
   book.bookType = 'Manga';
   book.officialEdition = true;
   book.sourceUrl = `${shogakukan}/book?isbn=${isbn}`;
-  const cover = html.match(/property="og:image"\s+content="([^"]+)"/)?.[1];
-  if (cover === `${shogakukan}/book-images/ogp/books/${isbn}.jpg`) book.coverUrls = [cover];
+  const ratings = ['対象年齢', '年齢区分', '年齢制限'].map(field).filter(Boolean);
+  if (ratings.length) {
+    book.editionLabels = { age_rating: ratings };
+    const supported = new Set(ratings.map(normalizeAgeRating));
+    if (supported.size === 1) book.ageRating = [...supported][0];
+  }
+  // The social preview is a landscape promotional image. Use the product image
+  // adjacent to the print-edition table, and require the exact ISBN in its path.
+  const productImage = html.match(/<img\b([^>]+)>\s*<div[^>]*class="volume_detail_table"[^>]*>\s*<div[^>]*class="[^\"]*\bdetail_paper\b/i)?.[1] ?? '';
+  const frontCover = `/book-images/w400/books/${isbn}.jpg`;
+  if ([...productImage.matchAll(/\s(?:data-src|src)="([^"]+)"/gi)].some(([, url]) => url === frontCover || url === shogakukan + frontCover)) {
+    book.coverUrls = [shogakukan + frontCover];
+  }
   return book;
 }
 
@@ -61,12 +73,12 @@ export function ndlEdition(xml: string, isbn: string): BookMetadata | null {
   return book;
 }
 
-export async function japaneseEdition(isbn: string, source: 'Shogakukan' | 'National Diet Library'): Promise<{
+export async function japaneseEdition(isbn: string, source: 'Shogakukan' | 'National Diet Library', signal?: AbortSignal): Promise<{
   source: string; status: number; metadata: BookMetadata | null; retrySeconds?: number; rejectedReason?: string;
 }> {
   const publisher = source === 'Shogakukan';
   const url = publisher ? `${shogakukan}/book?isbn=${isbn}` : `${ndl}/api/opensearch?dpid=iss-ndl-opac&isbn=${isbn}`;
-  const response = await catalogProviderFetch(url, { redirect: 'error', timeoutMs: 6500 });
+  const response = await catalogProviderFetch(url, { redirect: 'error', timeoutMs: 6500, signal });
   if (!response.ok) return { source, status: response.status, metadata: null, retrySeconds: Math.ceil((retryAfterMs(response.headers.get('Retry-After')) ?? 30_000) / 1000) };
   const body = await response.text();
   return { source, status: response.status, metadata: body.length > 1_500_000 ? null : publisher ? shogakukanEdition(body, isbn) : ndlEdition(body, isbn) };

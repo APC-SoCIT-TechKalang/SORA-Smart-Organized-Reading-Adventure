@@ -12,6 +12,7 @@ export type BookMetadata = {
   sourceUrl?: string;
   titleReading?: string;
   authorReading?: string;
+  creatorNames?: Array<{ native: string; latin: string }>;
   /** Unmerged official records retain field evidence after publisher recovery. */
   editionSources?: BookMetadata[];
   /** Explicit, ISBN-scoped labels retained from the edition page. */
@@ -285,9 +286,11 @@ const checkedCovers = new Map<string, { value: string; expires: number }>();
 export async function validateCoverUrl(
   url: string,
   request: typeof fetch = fetch,
+  portrait = false,
 ) {
   if (!/^https:\/\//i.test(url)) return "";
-  const cached = request === fetch ? checkedCovers.get(url) : undefined;
+  const cacheKey = portrait ? `portrait:${url}` : url;
+  const cached = request === fetch ? checkedCovers.get(cacheKey) : undefined;
   if (cached && cached.expires > Date.now()) return cached.value;
   if (/(?:no[-_ ]?(?:image|cover|photo)|image[-_ ]?(?:unavailable|not[-_ ]?found)|placeholder|default[-_ ]?(?:book|cover))/i.test(url)) return "";
   try {
@@ -302,11 +305,12 @@ export async function validateCoverUrl(
     }
     const bytes = new Uint8Array(await response.arrayBuffer());
     const dimensions = coverDimensions(bytes, type.toLowerCase());
-    const valid = bytes.length >= 512 && dimensions && dimensions.width >= 120 && dimensions.height >= 160;
+    const valid = bytes.length >= 512 && dimensions && dimensions.width >= 120 && dimensions.height >= 160 &&
+      (!portrait || dimensions.height > dimensions.width);
     const value = valid ? response.url || url : "";
     if (request === fetch) {
       if (checkedCovers.size >= 1000) checkedCovers.delete(checkedCovers.keys().next().value as string);
-      checkedCovers.set(url, { value, expires: Date.now() + (value ? 3600000 : 30000) });
+      checkedCovers.set(cacheKey, { value, expires: Date.now() + (value ? 3600000 : 30000) });
     }
     return value;
   } catch { return ""; }
@@ -384,6 +388,9 @@ export function aniListAdapter(info: RecordValue, base: BookMetadata): BookMetad
     const name = node.name && typeof node.name === "object" ? node.name as RecordValue : {};
     const displayName = String(name.full ?? name.native ?? "");
     const role = String(edge.role ?? "Contributor");
+    if (/^(?:story|story (?:&|and) art|original creator|author)$/i.test(role) && typeof name.native === 'string' && typeof name.full === 'string') {
+      (result.creatorNames ??= []).push({ native: name.native, latin: name.full });
+    }
     return displayName ? `${displayName} (${role})` : "";
   }).filter(Boolean);
   result.description = cleanHtml(info.description);
