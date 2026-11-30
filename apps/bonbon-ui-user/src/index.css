@@ -1462,7 +1462,7 @@ button:hover .tb-brand-seal { transform: rotate(-4deg) scale(1.04); border-color
 @media (max-width: 1023px) {
   .bon-chat-panel {
     position: fixed !important;
-    inset: 0 !important;
+    inset: var(--bon-viewport-top, 0px) 0 auto !important;
     z-index: 70;
     width: 100% !important;
     height: var(--bon-viewport-height, 100dvh) !important;
@@ -2890,12 +2890,25 @@ textarea.tb-input:focus {
   .reader-catalog .tb-book-cover:hover { transform: none; }
 }
 
-/* Keep the guide reachable without covering cards on narrow reader screens. */
-@media (max-width: 639px) {
-  .bon-launcher-group { --bon-launcher-size: 3rem; }
+/* BON sits above the measured tab bar and keeps her spoken label on phones. */
+@media (max-width: 1023px) {
+  .bon-chat-root { bottom: calc(var(--bon-nav-height, 60px) + .5rem); }
+  .bon-launcher-group { --bon-launcher-size: clamp(4.5rem, 18vw, 6rem); }
   .bon-launcher-group .bon-dialogue-trigger {
-    display: none;
+    display: flex;
+    min-height: 2.25rem;
+    padding: .35rem .75rem;
   }
+  .bon-chat-header { min-width: 0; }
+  .bon-chat-header > span:nth-child(2) { overflow: hidden; }
+  .bon-chat-header > span:nth-child(2) span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+@media (max-width: 359px) {
+  .bon-chat-header { gap: .4rem; padding-inline: .6rem; }
+  .bon-chat-header > span:first-child { width: 2.5rem; height: 2.5rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bon-launcher, .bon-dialogue-trigger, .bon-chat-panel { animation: none !important; transition-duration: .01ms !important; }
 }
 
 /* Other dialogs have their own actions and close controls. Keep BON out of their way. */

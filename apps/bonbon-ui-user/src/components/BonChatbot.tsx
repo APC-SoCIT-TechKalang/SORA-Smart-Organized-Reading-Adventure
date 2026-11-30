@@ -25,10 +25,10 @@ interface Suggestion {
 }
 
 const DEFAULT_SUGGESTIONS: Suggestion[] = [
-  { label: 'Find a cooking manga' },
-  { label: 'Only light novels' },
-  { label: 'A funny story about family' },
-  { label: 'What is available today?' },
+  { label: 'Recommend my next read' },
+  { label: 'What books are available?' },
+  { label: 'How is my quest going?' },
+  { label: 'Show my reading progress' },
 ];
 
 
@@ -58,33 +58,52 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
   );
   const logRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const launcherRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [mobileHeight, setMobileHeight] = useState<number | null>(null);
+  const [mobileTop, setMobileTop] = useState(0);
+  const [navHeight, setNavHeight] = useState(60);
   const shouldFollow = useRef(true);
   const hoverIntentTimer = useRef<number | null>(null);
   const preferencesRef = useRef<RecommendationState>({ constraints: [], seenIds: [] });
   const lastRecommendationTitles = useRef<string[]>([]);
   const lastRecommendationIds = useRef<string[]>([]);
 
-  // Lock body scroll while the mobile sheet is open
+  // Keep the launcher clear of the actual bottom navigation height.
+  useEffect(() => {
+    const nav = document.querySelector<HTMLElement>('.reader-tabbar');
+    if (!nav) return;
+    const update = () => setNavHeight(nav.getBoundingClientRect().height);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(nav);
+    return () => observer.disconnect();
+  }, []);
+
+  // Lock the page behind the mobile chat, and return focus to its launcher.
   useEffect(() => {
     if (!open) return;
     const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const launcher = launcherRef.current;
+    if (window.matchMedia('(max-width: 1023px)').matches) document.body.style.overflow = 'hidden';
     const onEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
     window.addEventListener('keydown', onEscape);
     if (window.matchMedia('(min-width: 1024px)').matches) inputRef.current?.focus();
     return () => {
       document.body.style.overflow = previous;
       window.removeEventListener('keydown', onEscape);
+      launcher?.focus({ preventScroll: true });
     };
   }, [open]);
 
   useEffect(() => {
     if (!open || !window.visualViewport) return;
     const viewport = window.visualViewport;
-    const update = () => setMobileHeight(viewport.height + viewport.offsetTop);
+    const update = () => {
+      setMobileHeight(viewport.height);
+      setMobileTop(viewport.offsetTop);
+    };
     update();
     viewport.addEventListener('resize', update);
     viewport.addEventListener('scroll', update);
@@ -359,7 +378,7 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
   }
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(72px+env(safe-area-inset-bottom))] right-0 z-50 flex items-end justify-end lg:bottom-4 lg:z-40">
+    <div className="bon-chat-root pointer-events-none fixed inset-x-0 right-0 z-50 flex items-end justify-end lg:bottom-4 lg:z-40" style={{ '--bon-nav-height': `${navHeight}px` } as CSSProperties}>
       <AnimatePresence>
         {open ?
         <motion.div
@@ -368,10 +387,10 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
           animate={{ opacity: 1, x: 0, y: 0 }}
           exit={{ opacity: 0, x: 60, y: 24 }}
           transition={{ duration: 0.32, ease: EASE }}
-          style={mobileHeight ? { '--bon-viewport-height': `${mobileHeight}px` } as CSSProperties : undefined}
+          style={mobileHeight ? { '--bon-viewport-height': `${mobileHeight}px`, '--bon-viewport-top': `${mobileTop}px` } as CSSProperties : undefined}
           className="bon-chat-panel pointer-events-auto flex origin-bottom-right flex-col overflow-hidden border border-gold"
           role="dialog"
-          aria-label="Chat with BON" aria-modal="true">
+          aria-label="Ask Bon, your AI library assistant" aria-modal="true">
           
             <div className="bon-chat-header flex items-center gap-3 border-b border-gold/40 bg-umber px-4 py-3">
               <span className="relative h-11 w-11 shrink-0 overflow-hidden rounded-[14px] border-2 border-sun bg-sand p-0.5 shadow-[0_2px_0_rgba(84,56,34,0.2)]">
@@ -386,10 +405,10 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
               </span>
               <span className="min-w-0">
                 <span className="block font-display text-[13px] font-700 uppercase tracking-[0.16em] text-sand">
-                  BON
+                  Ask Bon
                 </span>
                 <span className="block font-body text-[11px] font-600 text-sand/70">
-                  Archive guide · online
+                  Your AI Library Assistant
                 </span>
               </span>
               <div ref={menuRef} className="relative ml-auto">
@@ -514,7 +533,7 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
               rows={1}
               onChange={(event) => { setDraft(event.target.value); event.target.style.height = 'auto'; event.target.style.height = `${Math.min(event.target.scrollHeight, 144)}px`; }}
               onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void askBon(draft); } }}
-              placeholder="Ask BON…"
+              placeholder="Ask Bon anything..."
               className="tb-cut-sm bon-chat-input min-h-11 min-w-0 flex-1 resize-none border border-gold/50 bg-parch/20 px-4 py-2.5 font-body text-[16px] font-600 text-umber outline-none transition-colors duration-150 placeholder:text-umber/45 focus:border-gold focus:bg-parch/40" />
             
               <button
@@ -580,7 +599,7 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
             className="bon-dialogue-trigger pointer-events-auto absolute flex items-center justify-center gap-1.5 whitespace-nowrap border border-gold/90 bg-cream/95 px-3 py-2 shadow-[0_8px_18px_rgba(84,56,34,0.16)]">
             
               <MessageCircleIcon aria-hidden="true" className="h-4 w-4 text-rust" />
-              <span className="font-display text-[13px] font-700 uppercase tracking-[0.11em] text-umber">Ask BON</span>
+              <span className="font-display text-[13px] font-700 uppercase tracking-[0.11em] text-umber">Ask Bon</span>
               <span
               aria-hidden="true"
               className="absolute -bottom-[5px] left-1/2 h-[9px] w-[9px] rotate-45 border-b border-r border-gold bg-cream" />
@@ -590,6 +609,7 @@ export function BonChatbot({ autoPeek = true }: BonChatbotProps) {
         </AnimatePresence>
 
         <motion.button
+          ref={launcherRef}
           type="button"
           onClick={() => peeking ? setOpen((value) => !value) : setPeeking(true)}
           onHoverStart={beginHover}
