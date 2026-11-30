@@ -344,7 +344,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
     setAiFields([]);
   };
 
-  const authorHasFirstAndLast = form.author.trim().split(/\s+/).length >= 2;
+  const authorHasFirstAndLast = form.author.trim().split(/\s+/).length >= 2 || /[\u3040-\u30ff\u3400-\u9fff]/u.test(form.author);
   const numericAge = /^\d+$/.test(form.age_rating) ? Number(form.age_rating) : NaN;
   const formValid = Boolean(
     form.title.trim() && authorHasFirstAndLast && normalizeGenreLabels(form.genres).length > 0 && validIsbn(form.isbn) &&

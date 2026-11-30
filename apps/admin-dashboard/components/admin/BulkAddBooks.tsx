@@ -19,7 +19,7 @@ import { registrationDate } from "../../lib/book-registration-defaults";
 import { ExistingEditionEditor } from "./ExistingEditionEditor";
 import { SeriesSelector } from "./SeriesSelector";
 import { printBookLabels, type BookLabel } from "./BookBarcodeLabels";
-import { retryCatalogLookup, CatalogCooldownError } from "../../lib/catalog-retry";
+import { retryCatalogLookup, CatalogCooldownError, DeferredCatalogLookup } from "../../lib/catalog-retry";
 import { LookupActivity } from "./LookupActivity";
 import { ConfirmRemoval } from "./ConfirmRemoval";
 import { assignMissingQueueRatings, mergeLookupIntoQueue, markAllBooksReviewed, recoverBatchSeries, bookImportTemplate, bulkRowError, catalogGenreSummary, cleanBookGenres, emptyBulkRow, expandBookQuantities, fillRepeatedBooks, normalizeBookIsbn, parseBookBatch, removeQueuedRows, validBookIsbn, type BulkBookRow } from "./book-batch";
@@ -140,12 +140,12 @@ export function BulkAddBooks({ data, close, run }:Props) {
 
   const loadText=async(text:string)=>{cancelledLookups.current.clear();setError("");setBusy(true);const version=++queueVersion.current;try{await checkCatalog(parseBookBatch(text).map(row=>({...row,queueId:crypto.randomUUID()})),version);setVisibleCount(100);setSelectedIds([]);requestIds.current=[];importedLookups.current.clear();autoImportPaused.current=false;setLookupFailures({});}catch(cause){setError(cause instanceof Error?cause.message:"Could not read the import.");}finally{setBusy(false);}};
 
-  const fetchIsbn=async(isbn:string,quantity=1,recheck=false):Promise<BulkBookRow>=>{
+  const fetchIsbn=async(isbn:string,quantity=1,recheck=false, deferProvider=false, waitUntil?:number):Promise<BulkBookRow>=>{
     const requestId=lookupIds.current.get(isbn)||crypto.randomUUID();
     lookupIds.current.set(isbn,requestId);
     const response=await retryCatalogLookup(()=>staffLookup({isbn,useAi:true,seriesBatch:true,forceAi:recheck}),{
       active:()=>lookupMounted.current&&!cancelledLookups.current.has(isbn)&&lookupIds.current.get(isbn)===requestId,
-      onCooldown:setCooldownSeconds,
+      onCooldown:setCooldownSeconds, deferProvider, waitUntil,
     });
     const result=await response.json() as LookupResponse;
     if(response.status===401)throw new StaffSignInRequiredError();
@@ -181,24 +181,25 @@ export function BulkAddBooks({ data, close, run }:Props) {
     setBusy(true);setPendingIsbns(newIsbns);setCompletedLookups(0);
     try{
       // Each edition fans out to several APIs; one worker keeps provider traffic steady.
-      let cursor=0,paused=false;
-      await Promise.all(Array.from({length:Math.min(1,newIsbns.length)},async()=>{
-        while(!paused&&cursor<newIsbns.length){
-          const isbn=newIsbns[cursor++];
+      let paused=false;
+      const pending: {isbn:string;waitUntil?:number}[] = newIsbns.map(isbn=>({isbn}));
+      for(const {isbn,waitUntil} of pending){
+          if(paused)break;
+          let deferred=false;
           const requestId=batchIds.get(isbn);
           if(lookupIds.current.get(isbn)!==requestId)continue;
           try{
-            const row=await fetchIsbn(isbn,Math.min(100,counts.get(isbn)||1));
+            const row=await fetchIsbn(isbn,Math.min(100,counts.get(isbn)||1),false,waitUntil===undefined,waitUntil);
             if(lookupIds.current.get(isbn)===requestId)setRows(current=>fillRepeatedBooks(current.map(item=>item.queueId===requestId?{...row,queueId:requestId}:item)));
             setLookupFailures(current=>{const next={...current};delete next[isbn];return next;});
           }catch(cause){
+            if(cause instanceof DeferredCatalogLookup){deferred=true;pending.push({isbn,waitUntil:cause.until});continue;}
             if(cause instanceof DOMException&&cause.name==="AbortError")continue;
-            if(handleLookupPause(cause))paused=true;
+            if(!(waitUntil && cause instanceof CatalogCooldownError) && handleLookupPause(cause))paused=true;
             const message=cause instanceof Error?cause.message:"Lookup failed";
             if(lookupIds.current.get(isbn)===requestId)setLookupFailures(current=>({...current,[isbn]:message}));
-          }finally{setCompletedLookups(current=>current+1);setPendingIsbns(current=>current.filter(value=>value!==isbn));}
-        }
-      }));
+          }finally{if(!deferred){setCompletedLookups(current=>current+1);setPendingIsbns(current=>current.filter(value=>value!==isbn));}}
+      }
     }catch(cause){setError(cause instanceof Error?cause.message:"Could not start the ISBN lookup.");}
     finally{setRows(current=>recoverBatchSeries(current));setEditingIndex(null);setBusy(false);setPendingIsbns([]);}
   };
@@ -229,18 +230,20 @@ export function BulkAddBooks({ data, close, run }:Props) {
     if(!isbns.length){setError("All valid new ISBNs in this import have been checked.");return;}
     setError("");setBusy(true);setPendingIsbns(isbns);setCompletedLookups(0);
     try{
-      let cursor=0,paused=false;
-      await Promise.all(Array.from({length:Math.min(1,isbns.length)},async()=>{
-        while(!paused&&cursor<isbns.length){
-          const isbn=isbns[cursor++];
+      let paused=false;
+      const pending: {isbn:string;waitUntil?:number}[] = isbns.map(isbn=>({isbn}));
+      for(const {isbn,waitUntil} of pending){
+          if(paused)break;
+          let deferred=false;
           try{
-            const found=await fetchIsbn(isbn,1,reprocess);
+            const found=await fetchIsbn(isbn,1,reprocess,waitUntil===undefined,waitUntil);
             setRows(current=>fillRepeatedBooks(current.map(row=>normalizeBookIsbn(row.isbn)===isbn?mergeImportedMetadata(row,found):row)));
             setLookupFailures(current=>{const next={...current};delete next[isbn];return next;});
-          }catch(cause){if(cause instanceof DOMException&&cause.name==="AbortError")continue;if(handleLookupPause(cause))paused=true;setLookupFailures(current=>({...current,[isbn]:cause instanceof Error?cause.message:"Lookup failed"}));setRows(current=>current.map(row=>normalizeBookIsbn(row.isbn)===isbn?{...row,reviewReasons:[...new Set([...(row.reviewReasons||[]),"metadata lookup failed"])],reviewed:false,metadataValidated:false}:row));}
-          finally{importedLookups.current.add(isbn);setCompletedLookups(current=>current+1);setPendingIsbns(current=>current.filter(value=>value!==isbn));}
-        }
-      }));
+          }catch(cause){
+            if(cause instanceof DeferredCatalogLookup){deferred=true;pending.push({isbn,waitUntil:cause.until});continue;}
+            if(cause instanceof DOMException&&cause.name==="AbortError")continue;if(!(waitUntil && cause instanceof CatalogCooldownError) && handleLookupPause(cause))paused=true;setLookupFailures(current=>({...current,[isbn]:cause instanceof Error?cause.message:"Lookup failed"}));setRows(current=>current.map(row=>normalizeBookIsbn(row.isbn)===isbn?{...row,reviewReasons:[...new Set([...(row.reviewReasons||[]),"metadata lookup failed"])],reviewed:false,metadataValidated:false}:row));}
+          finally{if(!deferred){importedLookups.current.add(isbn);setCompletedLookups(current=>current+1);setPendingIsbns(current=>current.filter(value=>value!==isbn));}}
+      }
     }catch(cause){autoImportPaused.current=true;setError(cause instanceof Error?cause.message:"Could not start metadata enrichment.");}
     finally{setRows(current=>recoverBatchSeries(current));setEditingIndex(null);setBusy(false);setPendingIsbns([]);}
   };

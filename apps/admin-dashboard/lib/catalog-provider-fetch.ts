@@ -26,7 +26,7 @@ export async function catalogProviderFetch(url: string | URL, init: RequestInit 
   providers.set(host, provider);
   const request = provider.tail.then(async () => {
     const { next: _next, timeoutMs = 4_000, cacheResponse = true, ...options } = init;
-    const spacing = host === 'www.viz.com' ? 2000 : /jikan|anilist/.test(host) ? 1000
+    const spacing = host === 'www.viz.com' ? 2000 : /jikan|anilist|ndlsearch/.test(host) ? 1000
       : host === "openlibrary.org" ? (process.env.CATALOG_PROVIDER_CONTACT?.trim() ? 500 : 1000) : 200;
     const deadline = now + 12_000;
     for (let attempt = 0; ; attempt++) {
@@ -59,7 +59,11 @@ export async function catalogProviderFetch(url: string | URL, init: RequestInit 
       if (transientStatuses.has(response.status)) {
         console.info("Catalog upstream HTTP response", { host, status: response.status, attempt: attempt + 1, retryAfterMs: retryAfter });
       }
-      const delay = Math.max(backoff, retryAfter ?? (response.status === 429 ? 30_000 : 0));
+      // A daily quota cannot recover through burst retries. Probe again later
+      // without delaying independent hosts or assuming a quota reset time.
+      const dailyQuota = response.status === 429 && host === 'www.googleapis.com' &&
+        /queries per day|dailyLimitExceeded/i.test(await response.clone().text().catch(() => ''));
+      const delay = Math.max(backoff, retryAfter ?? (response.status === 429 ? 30_000 : 0), dailyQuota ? 900_000 : 0);
       if (response.status === 429) provider.blockedUntil = Date.now() + delay;
       if (transientStatuses.has(response.status) && attempt < maxRetries && delay <= 2_000 && Date.now() + delay < deadline) {
         // Do not await cancellation of a body that may share an upstream stream.

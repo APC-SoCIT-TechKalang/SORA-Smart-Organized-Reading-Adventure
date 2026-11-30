@@ -5,7 +5,7 @@ import { editionAgeRating } from './publisher-provider.ts';
 const fields = ['title', 'original_title', 'romanized_title', 'alternative_titles', 'author', 'contributors', 'series_name', 'volume_number', 'publisher', 'imprint', 'publication_date', 'book_type', 'format', 'binding', 'age_rating', 'genres', 'themes', 'demographic', 'description'] as const;
 type Field = typeof fields[number];
 export type EvidenceRecord = { source: string; metadata: BookMetadata; scope: 'edition' | 'series'; url?: string };
-export type Evidence = { id: string; field: Field; excerpt: string; source: string; scope: EvidenceRecord['scope']; url?: string };
+export type Evidence = { id: string; field: Field; excerpt: string; source: string; scope: EvidenceRecord['scope']; url?: string; reading?: boolean };
 export type EnrichmentTask = { field: Field; evidence: Evidence[] };
 const seriesFields = new Set<Field>(['original_title', 'romanized_title', 'alternative_titles', 'author', 'series_name', 'genres', 'themes', 'demographic', 'description']);
 const classification = new Set<Field>(['genres', 'themes']);
@@ -78,14 +78,16 @@ function values(field: Field, item: BookMetadata): string[] {
   }
 }
 
-export function buildEnrichmentPlan(metadata: FormMetadata, records: EvidenceRecord[], options: { volumeConflict?: boolean; recheck?: boolean; bulk?: boolean; protected?: Partial<FormMetadata> } = {}) {
+export function buildEnrichmentPlan(metadata: FormMetadata, records: EvidenceRecord[], options: { volumeConflict?: boolean; recheck?: boolean; bulk?: boolean; approved?: boolean; nativeTitle?: boolean; protected?: Partial<FormMetadata> } = {}) {
   let nextId = 0;
   const evidence = (field: Field, classificationOnly = false) => records.flatMap(record => {
     if (record.scope === 'series' && (!seriesFields.has(field) || field === 'description' && options.bulk && !classificationOnly)) return [];
     if (record.scope === 'edition' && record.metadata.isbn13 !== metadata.isbn) return [];
-    return values(field, record.metadata).filter(value => !!value?.trim()).slice(0, 5).map(value => ({
+    const reading = record.scope === 'edition' && (field === 'romanized_title' ? record.metadata.titleReading : field === 'author' ? record.metadata.authorReading : '');
+    const excerpts = field === 'author' && reading ? [] : values(field, record.metadata);
+    return [...excerpts.map(value => ({ value, reading: false })), ...(reading ? [{ value: reading, reading: true }] : [])].filter(item => !!item.value?.trim()).slice(0, 5).map(({ value, reading }) => ({
       id: `E${++nextId}`, field, excerpt: value.trim().slice(0, 2600), source: record.source,
-      scope: record.scope, url: record.url ?? record.metadata.sourceUrl,
+      scope: record.scope, url: record.url ?? record.metadata.sourceUrl, ...(reading ? { reading } : {}),
     }));
   });
   const ratings = evidence('age_rating');
@@ -95,8 +97,10 @@ export function buildEnrichmentPlan(metadata: FormMetadata, records: EvidenceRec
   for (const field of fields) {
     const current = metadata[field] ?? '';
     const protectedValue = options.protected?.[field];
-    if (protectedValue && protectedValue !== 'Other' || field === 'volume_number' && options.volumeConflict || field === 'age_rating' && ratingIssue) continue;
-    const suspicious = (field === 'title' || field === 'author' || field === 'series_name') && (hasJapaneseCharacters(current) || isMetadataIdentifier(current));
+    if (protectedValue && protectedValue !== 'Other' && !(field === 'author' && hasJapaneseCharacters(protectedValue) && !options.approved) || field === 'volume_number' && options.volumeConflict || field === 'age_rating' && ratingIssue) continue;
+    const needsAuthorReading = field === 'author' && records.some(record => record.scope === 'edition' && record.metadata.isbn13 === metadata.isbn && record.metadata.authorReading);
+    const suspicious = (field === 'title' || field === 'author' || field === 'series_name') &&
+      (isMetadataIdentifier(current) || hasJapaneseCharacters(current) && (!options.nativeTitle || needsAuthorReading));
     const missing = !current || field === 'book_type' && current === 'Other';
     const refine = field === 'description' && synopsisNeedsRefinement(current);
     if (!missing && !suspicious && !refine && !(options.recheck && (field === 'description' || classification.has(field)))) continue;
@@ -109,6 +113,9 @@ export function buildEnrichmentPlan(metadata: FormMetadata, records: EvidenceRec
     if (classification.has(field)) candidates = [...candidates, ...evidence('description', true)];
     // When exact facts disagree, don't ask the model to choose which edition
     // claim is correct. Multi-value fields and source text use separate rules.
+    if (field === 'author' && candidates.some(item => item.reading) && hasJapaneseCharacters(current)) {
+      candidates = candidates.filter(item => item.reading);
+    }
     if (!multi.has(field) && field !== 'description' && field !== 'age_rating') {
       const edition = candidates.filter(item => item.scope === 'edition');
       if (edition.length) candidates = edition;
@@ -119,7 +126,7 @@ export function buildEnrichmentPlan(metadata: FormMetadata, records: EvidenceRec
   return { tasks, ratingIssue };
 }
 
-export type EvidenceSuggestion = { field: Field; value: string; evidenceId: string; quote: string; operation?: 'translate' | 'extract' };
+export type EvidenceSuggestion = { field: Field; value: string; evidenceId: string; quote: string; operation?: 'translate' | 'extract' | 'romanize' };
 export function validateEvidenceSuggestions(raw: unknown, tasks: EnrichmentTask[]) {
   if (!Array.isArray(raw)) return [];
   return raw.slice(0, 32).flatMap((input: unknown) => {
@@ -133,7 +140,11 @@ export function validateEvidenceSuggestions(raw: unknown, tasks: EnrichmentTask[
     let value = item.value.trim();
     if (value.length > (field === 'description' ? 1800 : 250) || /[<>]/.test(value)) return [];
     let review = false;
-    if (field === 'age_rating') {
+    if (item.operation === 'romanize') {
+      if (!evidence.reading || !['author', 'romanized_title'].includes(field) || key(item.quote) !== key(evidence.excerpt) ||
+          !/^[\p{Script=Latin}\p{M}0-9 .,'’\-]+$/u.test(value) || !/\p{Script=Latin}/u.test(value)) return [];
+      review = true;
+    } else if (field === 'age_rating') {
       if (evidence.scope !== 'edition' || value !== editionAgeRating(evidence.excerpt)) return [];
     } else if (field === 'description') {
       value = professionalSynopsis(value);
@@ -158,9 +169,10 @@ export function validateEvidenceSuggestions(raw: unknown, tasks: EnrichmentTask[
       if (labels.length !== 1) return [];
       value = labels[0];
       const direct = evidence.field === field && (field === 'genres' ? normalizeGenreLabels([evidence.excerpt]) : [evidence.excerpt]).some(label => key(label) === key(value));
-      const sourced = evidence.field === 'description' && (field === 'genres'
+      const japaneseSignals: Record<string, RegExp> = { Action: /アクション|格闘/, Supernatural: /超常現象|悪霊|退魔師/, Fantasy: /魔法|魔術/, Mystery: /推理|謎解き/, Romance: /恋愛|恋物語/, Friendship: /友情/, Revenge: /復讐/ };
+      const sourced = evidence.field === 'description' && (japaneseSignals[value]?.test(item.quote) || (field === 'genres'
         ? storySignals[value]?.test(item.quote) || literalLabel(item.quote, value)
-        : literalLabel(item.quote, value) || Object.entries(themeSignals).some(([label, pattern]) => key(label) === key(value) && pattern.test(item.quote!)));
+        : literalLabel(item.quote, value) || Object.entries(themeSignals).some(([label, pattern]) => key(label) === key(value) && pattern.test(item.quote!))));
       if (!direct && !sourced) return [];
       review = !direct;
     } else {

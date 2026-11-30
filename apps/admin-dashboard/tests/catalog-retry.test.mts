@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { retryAfterMs, retryCatalogLookup, CatalogCooldownError } from '../lib/catalog-retry.ts';
+import { retryAfterMs, retryCatalogLookup, CatalogCooldownError, DeferredCatalogLookup } from '../lib/catalog-retry.ts';
 import { catalogFailure } from '../app/api/catalog/lookup/metadata.ts';
 
 test('cooldowns preserve seconds and HTTP dates, while malformed headers use the fallback', () => {
@@ -71,4 +71,23 @@ test('lookup preserves the longest unavailable-provider wait and keeps usable fa
   const attempts = [{ status: 429, failed: true, retrySeconds: 90 }, { status: 429, failed: true, retrySeconds: 30 }];
   assert.equal(catalogFailure(attempts, 0)?.retryAfterSeconds, 90);
   assert.equal(catalogFailure(attempts, 1), null);
+});
+
+test('a provider-limited ISBN can wait behind an unrelated lookup with usable metadata', async () => {
+  let clock = 0;
+  const timing = { now: () => clock, sleep: async (ms: number) => { clock += ms; } };
+  let until = 0;
+  await assert.rejects(retryCatalogLookup(async () => new Response(null, {
+    status: 429, headers: { 'Retry-After': '5', 'X-Catalog-Cooldown': 'provider' },
+  }), { ...timing, deferProvider: true }), error => {
+    if (!(error instanceof DeferredCatalogLookup)) return false;
+    until = error.until;
+    return true;
+  });
+  assert.equal(clock, 0);
+  assert.equal((await retryCatalogLookup(async () => new Response('publisher match'), timing)).ok, true);
+  await retryCatalogLookup(async () => {
+    assert.equal(clock, 5000);
+    return new Response('recovered');
+  }, { ...timing, waitUntil: until });
 });

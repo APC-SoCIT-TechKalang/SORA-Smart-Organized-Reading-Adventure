@@ -10,6 +10,8 @@ export type BookMetadata = {
   officialEdition?: boolean;
   ancillaryProduct?: boolean;
   sourceUrl?: string;
+  titleReading?: string;
+  authorReading?: string;
   /** Unmerged official records retain field evidence after publisher recovery. */
   editionSources?: BookMetadata[];
   /** Explicit, ISBN-scoped labels retained from the edition page. */

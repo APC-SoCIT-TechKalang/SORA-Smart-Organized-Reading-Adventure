@@ -11,6 +11,7 @@ import { measureCatalogLookup } from "../../../../lib/catalog-lookup-metrics";
 import { diagnosticPanelEnabled, sanitizeEnrichmentReport } from '../../../../lib/enrichment-diagnostic-report';
 import { temporaryAuthFailure } from "../../../../lib/authenticated-request";
 import { archiveEdition } from "./archive-provider";
+import { japaneseEdition, japaneseIsbn } from './japanese-editions';
 import { cleanSeriesName } from '../../../../../../shared/catalog-identity';
 import { createClient } from "@supabase/supabase-js";
 import { standardCatalogTitle } from "../../../../lib/catalog-title";
@@ -427,12 +428,24 @@ async function lookup(request: NextRequest) {
     // Google Books is authoritative first; Open Library fills only blanks.
     const found: SourceResult[] = [];
     const attempts: Array<{ source: string; status: number; failed: boolean; retrySeconds?: number }> = [];
-    const lookupProviders = [googleBooks, openLibrary];
-    const publisherRequest = recoverPublisherEdition(canonicalIsbn, emptyBookMetadata(canonicalIsbn), loadPublisherIndex);
+    const isJapanese = japaneseIsbn(canonicalIsbn);
+    const domestic: SourceResult | null = /^978409/.test(canonicalIsbn)
+      ? await japaneseEdition(canonicalIsbn, 'Shogakukan').catch(() => null) : null;
+    const lookupProviders = domestic?.metadata ? [] : [
+      ...isJapanese ? [(isbn: string) => japaneseEdition(isbn, 'National Diet Library')] : [],
+      googleBooks, openLibrary,
+    ];
+    const publisherRequest = isJapanese ? Promise.resolve(null)
+      : recoverPublisherEdition(canonicalIsbn, emptyBookMetadata(canonicalIsbn), loadPublisherIndex);
     const [lookupResults, indexedPublisher] = await Promise.all([
       Promise.allSettled(lookupProviders.map(lookup => lookup(canonicalIsbn))),
       publisherRequest,
     ]);
+    if (domestic) {
+      attempts.push({ ...domestic, failed: domestic.status >= 400 && domestic.status !== 404 });
+      console.info("Catalog source result", { isbn: canonicalIsbn, source: domestic.source, status: domestic.status, accepted: Boolean(domestic.metadata) });
+      if (domestic.metadata) found.push(domestic);
+    }
     for (const [index, outcome] of lookupResults.entries()) {
       if (outcome.status === "fulfilled") {
         const result = outcome.value;
@@ -453,7 +466,7 @@ async function lookup(request: NextRequest) {
     }
     const failure = catalogFailure(attempts, found.length + (existingMetadata ? 1 : 0));
     if (failure) return NextResponse.json({ error: failure.error }, { status: failure.status,
-      headers: failure.status === 429 ? { 'Retry-After': String(failure.retryAfterSeconds) } : undefined });
+      headers: failure.status === 429 ? { 'Retry-After': String(failure.retryAfterSeconds), 'X-Catalog-Cooldown': 'provider' } : undefined });
     const primary = found[0]?.metadata ?? existingMetadata!;
     const merged = mergeMetadata(primary, ...found.slice(1).map((result) => result.metadata!), ...(existingMetadata && primary !== existingMetadata ? [existingMetadata] : []));
     if (body.action === "find-cover") {
@@ -492,6 +505,11 @@ async function lookup(request: NextRequest) {
       const romanizedSeries = enrichments.find(result => result.metadata?.series === officialEnglishSeries)?.metadata?.romanizedTitle ?? "";
       const englishIdentity = resolveEditionIdentity(normalized, found.slice(1).map(result => result.metadata!), officialEnglishSeries, romanizedSeries);
       normalized = englishIdentity.metadata;
+      if (isJapanese) {
+        normalized.title = base.title;
+        normalized.series = base.series || normalized.series;
+        if (base.authors.length) normalized.authors = base.authors;
+      }
       if (initialIdentity.volumeConflict) normalized.volume = "";
       if (englishIdentity.usedEnglishFallback) fieldSources.title = "Matched manga series — verify edition title";
       sources.push(...enrichments.map((result) => result.source));
@@ -505,8 +523,9 @@ async function lookup(request: NextRequest) {
     }
 
     const metadata = toFormMetadata(normalized);
+    if (isJapanese && hasJapaneseCharacters(metadata.title)) metadata.original_title ||= metadata.title;
     if (existingMetadata?.format === "Digital") metadata.format = "Digital";
-    if (hasJapaneseCharacters(metadata.title)) {
+    if (hasJapaneseCharacters(metadata.title) && !isJapanese) {
       metadata.original_title ||= metadata.title;
       metadata.title = "";
       fieldSources.title = "";
@@ -604,7 +623,8 @@ async function lookup(request: NextRequest) {
     // available as evidence. Stored librarian metadata is excluded from edits.
     if (protectedFields && !approvedFields) delete (protectedFields as Partial<FormMetadata>).description;
     const { tasks, ratingIssue } = buildEnrichmentPlan(metadata, evidence, {
-      protected: protectedFields, volumeConflict: initialIdentity.volumeConflict, bulk: body.seriesBatch, recheck: body.forceAi,
+      protected: protectedFields, approved: Boolean(approvedFields), nativeTitle: isJapanese,
+      volumeConflict: initialIdentity.volumeConflict, bulk: body.seriesBatch, recheck: body.forceAi,
     });
     const unsupportedAgeRating = evidence.some(record => record.scope === 'edition' && record.metadata.officialEdition &&
       record.metadata.editionLabels?.age_rating?.some(label => !normalizeAgeRating(label)));
@@ -617,7 +637,11 @@ async function lookup(request: NextRequest) {
     if (body.useAi !== false && tasks.length) {
       const suggestions = await enrichFromEvidence(tasks, body.forceAi, enrichment).catch(() => null);
       if (suggestions) {
+        const nativeAuthor = metadata.author;
         const applied = applyEvidenceSuggestions(metadata, suggestions);
+        if (isJapanese && hasJapaneseCharacters(nativeAuthor) && metadata.author !== nativeAuthor) {
+          metadata.contributors = [metadata.contributors, `${nativeAuthor} (Original author credit)`].filter(Boolean).join(', ');
+        }
         aiFields = [...new Set(applied.map(item => item.field))];
         aiReview = [...new Set(applied.filter(item => item.review).map(item => item.field))];
         appliedEvidence.push(...applied.map(item => ({ field: item.field, source: item.evidence.source, url: item.evidence.url, review: item.review })));
@@ -630,7 +654,7 @@ async function lookup(request: NextRequest) {
       metadata.description = "";
       aiUnavailable = true;
     }
-    if (hasJapaneseCharacters(metadata.series_name) || isMetadataIdentifier(metadata.series_name)) {
+    if ((!isJapanese && hasJapaneseCharacters(metadata.series_name)) || isMetadataIdentifier(metadata.series_name)) {
       metadata.original_title ||= metadata.series_name;
       metadata.series_name = "";
     }
@@ -638,9 +662,9 @@ async function lookup(request: NextRequest) {
       metadata.original_title ||= metadata.romanized_title;
       metadata.romanized_title = "";
     }
-    if (hasJapaneseCharacters(metadata.author) || isMetadataIdentifier(metadata.author)) metadata.author = "";
+    if ((!isJapanese && hasJapaneseCharacters(metadata.author)) || isMetadataIdentifier(metadata.author)) metadata.author = "";
     if (isMetadataIdentifier(metadata.title)) metadata.title = "";
-    const untranslatedFields = (["contributors", "themes", "demographic"] as const).filter(key => hasJapaneseCharacters(metadata[key]));
+    const untranslatedFields = (["contributors", "themes", "demographic"] as const).filter(key => !(isJapanese && key === "contributors") && hasJapaneseCharacters(metadata[key]));
     for (const key of untranslatedFields) metadata[key] = "";
     metadata.genres = normalizeGenreLabels(metadata.genres, 10, [metadata.title, metadata.series_name]).join(", ");
     metadata.title = standardCatalogTitle(publisherMetadata?.title && !hasJapaneseCharacters(publisherMetadata.title) ? publisherMetadata.title : metadata.title, metadata.series_name, metadata.volume_number, metadata.book_type);
@@ -687,7 +711,7 @@ async function lookup(request: NextRequest) {
       .filter(([, value]) => !value)
       .map(([name]) => name);
     const reviewFields = [
-      ...[["English title", metadata.title], ["author", metadata.author], ["genres", metadata.genres], ["age rating", metadata.age_rating]].filter(([, value]) => !value).map(([name]) => name),
+      ...[[isJapanese ? "title" : "English title", metadata.title], ["author", metadata.author], ["genres", metadata.genres], ["age rating", metadata.age_rating]].filter(([, value]) => !value).map(([name]) => name),
       ...(metadata.series_name && !metadata.volume_number ? ["volume"] : []),
       ...(metadata.volume_number && !metadata.series_name ? ["series"] : []),
       ...untranslatedFields.map(key => formFieldNames[key] || key),
