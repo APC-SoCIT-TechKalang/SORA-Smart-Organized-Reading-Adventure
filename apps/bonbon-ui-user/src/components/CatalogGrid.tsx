@@ -52,6 +52,7 @@ export function CatalogGrid({ items, layout, expandedId, onToggle, onSelect }: C
       <Cover volume={group.cover} compact={compact} showStatus={!series} />
       <span className={compact ? 'min-w-0' : 'block min-w-0'}><span className="reader-card-title">{group.title}</span>
         <span className="reader-card-author">{group.author || 'Author not recorded'}</span>
+        {compact && !series && catalogVolumeNumber(group.cover) !== null && <span className="block text-xs text-umber/70">Volume {catalogVolumeNumber(group.cover)}</span>}
         <span className="reader-card-tags"><span>{formatOf(group.cover)}</span>{genreOptions(group.volumes).slice(0,2).map(tag => <span key={tag}>{tag}</span>)}{subjectOptions(group.volumes).slice(0,1).map(tag => <span key={tag}>{tag}</span>)}</span>
         <span className={`reader-card-availability ${group.copies < 0 ? 'is-locked' : group.copies === 0 ? 'is-unavailable' : ''}`}>{series ? `${group.distinctVolumes} volumes · ` : ''}{group.copies < 0 ? 'Sign in for availability' : group.copies > 0 ? `${group.copies} ${group.copies === 1 ? 'copy' : 'copies'} available` : 'No copies available'}</span>
       </span>

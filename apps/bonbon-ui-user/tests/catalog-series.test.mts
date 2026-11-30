@@ -17,6 +17,17 @@ test('archived editions leave the active catalog and restore without losing iden
   assert.deepEqual(restored[0].volumes.map(item => item.id), ['1', '2']);
 });
 
+test('all books mode preserves edition records without multiplying physical copies', () => {
+  const first = { ...book('1', 'Sample Volume 1', 1, 'Sample'), copies: 5 };
+  const second = { ...book('2', 'Sample Volume 1', 1, 'Sample'), isbn: 'another-edition' };
+  const hidden = { ...book('3', 'Sample Volume 2', 2, 'Sample'), archivedAt: '2026-11-30' };
+  const entries = groupCatalog([first, second, hidden], 'books');
+  assert.equal(entries.length, 2);
+  assert.deepEqual(entries.map(entry => entry.cover.id), ['1', '2']);
+  assert.equal(entries[0].copies, 5);
+  assert.ok(entries.every(entry => entry.volumes.length === 1));
+});
+
 test('groups distinct volumes numerically and keeps standalone books separate', () => {
   const groups = groupCatalog([
     book('10', 'Fairy Tail, Volume 10', 10, 'Fairy Tail'),

@@ -23,8 +23,11 @@ export function catalogVolumeNumber(volume: Volume): number | null {
   return candidate(volume)?.number ?? (volume.volume > 0 ? volume.volume : null);
 }
 
-export function groupCatalog(volumes: Volume[]): CatalogSeries[] {
+export function groupCatalog(volumes: Volume[], mode: 'series' | 'books' = 'series'): CatalogSeries[] {
   volumes = volumes.filter(volume => !volume.archivedAt);
+  if (mode === 'books') return volumes.map(volume => ({ id: `book:${volume.id}`, title: volume.title,
+    volumes: [volume], cover: volume, author: volume.author, genre: volume.genre, copies: volume.copies,
+    rating: volume.rating, distinctVolumes: 1 }));
   const explicit = new Map<string, Volume[]>();
   for (const volume of volumes) {
     const found = candidate(volume);

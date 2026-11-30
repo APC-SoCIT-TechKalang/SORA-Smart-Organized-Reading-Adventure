@@ -6,13 +6,16 @@ import { CatalogGrid } from '../components/CatalogGrid';
 import { VolumeDrawer } from '../components/VolumeDrawer';
 import { ReaderPageHeading } from '../components/ReaderPageHeading';
 import { useGame } from '../contexts/GameContext';
-import { groupCatalog, matchesCatalogGroup } from '../lib/catalog-series';
+import { catalogVolumeNumber, groupCatalog, matchesCatalogGroup } from '../lib/catalog-series';
 import { usesReplacementSchema } from '../lib/replacement-library';
 import { formatOf, genreMatches, genreOptions, subjectMatches, subjectOptions } from '../lib/catalog-filters';
 import type { Volume } from '../types/library';
 import './catalog-filters.css';
 
-type Sort = 'relevance' | 'title' | 'newest' | 'availability';
+type Sort = 'relevance' | 'title' | 'title-desc' | 'volume' | 'newest' | 'oldest' | 'author' | 'availability';
+function preference(key: string): string | null {
+  try { return localStorage.getItem(`sora.catalog.${key}`); } catch { return null; }
+}
 const PAGE_SIZE = 24;
 type Props = { query: string; onQueryChange: (value: string) => void; initialLayout: 'grid' | 'list' };
 type SavedBrowse = { query?: string; format?: string; genre?: string; subject?: string; availability?: string; sort?: Sort; layout?: 'grid' | 'list'; page?: number; expandedId?: string | null };
@@ -23,7 +26,7 @@ function savedBrowse(): SavedBrowse {
     return {
       format: safeText(value.format), genre: safeText(value.genre), subject: safeText(value.subject),
       availability: safeText(value.availability),
-      sort: ['relevance', 'title', 'newest', 'availability'].includes(value.sort ?? '') ? value.sort : 'relevance',
+      sort: ['relevance', 'title', 'title-desc', 'volume', 'newest', 'oldest', 'author', 'availability'].includes(value.sort ?? '') ? value.sort : 'relevance',
       layout: value.layout === 'list' ? 'list' : 'grid',
       page: Number.isSafeInteger(value.page) && Number(value.page) > 0 ? Math.min(Number(value.page), 10000) : 1,
       expandedId: typeof value.expandedId === 'string' ? value.expandedId.slice(0, 100) : null,
@@ -32,8 +35,10 @@ function savedBrowse(): SavedBrowse {
 }
 
 export function Catalog({ query, onQueryChange, initialLayout }: Props) {
-  const { volumes } = useGame();
-  const groups = useMemo(() => groupCatalog(volumes), [volumes]);
+  const { volumes: catalogRecords } = useGame();
+  const volumes = useMemo(() => catalogRecords.filter(volume => !volume.archivedAt), [catalogRecords]);
+  const [mode, setMode] = useState<'series' | 'books'>(() => preference('mode') === 'books' ? 'books' : 'series');
+  const groups = useMemo(() => groupCatalog(volumes, mode), [volumes, mode]);
   const formats = useMemo(() => [...new Set(volumes.map(formatOf))].sort((a,b) => { const order = ['Manga','Light Novel','Adult Manga']; return (order.indexOf(a) < 0 ? 99 : order.indexOf(a)) - (order.indexOf(b) < 0 ? 99 : order.indexOf(b)) || a.localeCompare(b); }), [volumes]);
   const genres = useMemo(() => genreOptions(volumes), [volumes]);
   const subjects = useMemo(() => subjectOptions(volumes), [volumes]);
@@ -43,7 +48,10 @@ export function Catalog({ query, onQueryChange, initialLayout }: Props) {
   const [subject, setSubject] = useState(() => savedBrowse().subject ?? 'All');
   const [availability, setAvailability] = useState(() => savedBrowse().availability ?? 'All');
   const [sort, setSort] = useState<Sort>(() => savedBrowse().sort ?? 'relevance');
-  const [layout, setLayout] = useState<'grid'|'list'>(() => savedBrowse().layout ?? initialLayout);
+  const [layout, setLayout] = useState<'grid'|'list'>(() => preference('layout') === 'list' ? 'list' : preference('layout') === 'grid' ? 'grid' : savedBrowse().layout ?? initialLayout);
+  useEffect(() => {
+    try { localStorage.setItem('sora.catalog.mode', mode); localStorage.setItem('sora.catalog.layout', layout); } catch { /* Storage may be disabled. */ }
+  }, [mode, layout]);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
   const [selected, setSelected] = useState<Volume|null>(null);
@@ -75,7 +83,22 @@ export function Catalog({ query, onQueryChange, initialLayout }: Props) {
     return groups.filter(group => matchesCatalogGroup(group, query) && group.volumes.some(volume =>
       (format === 'All' || formatOf(volume) === format) && (genre === 'All' || genreMatches(volume, genre)) &&
       (subject === 'All' || subjectMatches(volume, subject)) && (availability === 'All' || (availability === 'Available' ? volume.copies > 0 : volume.copies === 0))))
-      .sort((a,b) => { const title = a.title.localeCompare(b.title) || a.id.localeCompare(b.id); if (sort === 'title') return title; if (sort === 'availability') return Number(b.copies > 0) - Number(a.copies > 0) || b.copies - a.copies || title; if (sort === 'newest') return Math.max(...b.volumes.map(v => Date.parse(v.addedAt ?? '') || 0)) - Math.max(...a.volumes.map(v => Date.parse(v.addedAt ?? '') || 0)) || title; return score(b.title) - score(a.title) || title; });
+      .sort((a,b) => {
+        const title = a.title.localeCompare(b.title, undefined, { numeric: true }) || a.id.localeCompare(b.id);
+        if (sort === 'title') return title;
+        if (sort === 'title-desc') return -title;
+        if (sort === 'author') return a.author.localeCompare(b.author) || title;
+        if (sort === 'volume') return (catalogVolumeNumber(a.cover) ?? Infinity) - (catalogVolumeNumber(b.cover) ?? Infinity) || title;
+        if (sort === 'availability') return Number(b.copies > 0) - Number(a.copies > 0) || b.copies - a.copies || title;
+        if (sort === 'newest' || sort === 'oldest') {
+          const date = (items: Volume[]) => items.map(v => Date.parse(v.addedAt ?? '')).filter(Number.isFinite);
+          const left = date(a.volumes), right = date(b.volumes);
+          if (!left.length || !right.length) return Number(!left.length) - Number(!right.length) || title;
+          return (sort === 'newest' ? Math.max(...right) - Math.max(...left) : Math.min(...left) - Math.min(...right)) || title;
+        }
+        const series = (a.cover.seriesName ?? a.title).localeCompare(b.cover.seriesName ?? b.title);
+        return score(b.title) - score(a.title) || series || (catalogVolumeNumber(a.cover) ?? Infinity) - (catalogVolumeNumber(b.cover) ?? Infinity) || title;
+      });
   }, [groups, query, format, genre, subject, availability, sort]);
   const pages = Math.max(1, Math.ceil(results.length / PAGE_SIZE));
   const visible = results.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -87,7 +110,7 @@ export function Catalog({ query, onQueryChange, initialLayout }: Props) {
   const suggestions = draft.trim() ? groups.filter(group => matchesCatalogGroup(group,draft)).slice(0,5) : [];
 
   return <div className="reader-catalog space-y-5">
-    <ReaderPageHeading kind="catalog" title="Browse books" detail={`${groups.length.toLocaleString()} titles and series · ${volumes.length.toLocaleString()} volumes in the library`}>{usesReplacementSchema && <div className="catalog-borrow-action"><button type="button" onClick={() => window.dispatchEvent(new CustomEvent('tankobonbon:borrow-book'))} className="tb-button-primary tb-cut-sm"><BarcodeIcon aria-hidden="true" /> Borrow Book</button><span>Scan your physical book to begin.</span></div>}</ReaderPageHeading>
+    <ReaderPageHeading kind="catalog" title="Browse books" detail={`${groups.length.toLocaleString()} titles and series · ${volumes.filter(volume => !volume.archivedAt).length.toLocaleString()} editions in the library`}>{usesReplacementSchema && <div className="catalog-borrow-action"><button type="button" onClick={() => window.dispatchEvent(new CustomEvent('tankobonbon:borrow-book'))} className="tb-button-primary tb-cut-sm"><BarcodeIcon aria-hidden="true" /> Borrow Book</button><span>Scan your physical book to begin.</span></div>}</ReaderPageHeading>
     <section className="catalog-discovery tb-surface rounded-2xl border border-gold/30" aria-label="Find books">
       <div className="catalog-discovery-top">
         <div className="catalog-discovery-intro"><p className="catalog-discovery-eyebrow">Find your next read</p><label htmlFor="catalog-search" className="catalog-discovery-title">What would you like to read?</label><p>Search the shelves or follow an interest.</p></div>
@@ -99,7 +122,8 @@ export function Catalog({ query, onQueryChange, initialLayout }: Props) {
         {subjects.length > 0 && <div className="catalog-discovery-option"><p>Browse by interest</p><div>{subjects.map(item => <button key={item} type="button" aria-pressed={subject === item} onClick={() => setSubject(subject === item ? 'All' : item)} className={subject === item ? 'is-active' : ''}>{item}</button>)}</div></div>}
       </div>
     </section>
-    <div className="flex flex-wrap items-center justify-between gap-3"><button type="button" onClick={() => setFiltersOpen(true)} aria-expanded={filtersOpen} className="tb-button-secondary tb-cut-sm min-h-11 px-4"><AnimatedIcon name="filter" size={16} fallback={SlidersHorizontalIcon}/> Filters</button><div className="flex items-center gap-2"><label htmlFor="catalog-sort" className="text-xs font-800">Sort</label><select id="catalog-sort" value={sort} onChange={event => setSort(event.target.value as Sort)} className="tb-input min-h-11 rounded-lg px-3 text-xs"><option value="relevance">Relevance</option><option value="title">Title A–Z</option><option value="newest">Recently added</option><option value="availability">Availability</option></select><button type="button" aria-label="Grid view" aria-pressed={layout === 'grid'} onClick={() => setLayout('grid')} className="tb-input grid h-11 w-11 place-items-center rounded-lg"><LayoutGridIcon className="h-4 w-4"/></button><button type="button" aria-label="List view" aria-pressed={layout === 'list'} onClick={() => setLayout('list')} className="tb-input grid h-11 w-11 place-items-center rounded-lg"><ListIcon className="h-4 w-4"/></button></div></div>
+    <div role="group" aria-label="Catalog browsing mode" className="flex flex-wrap gap-2">{([['series', 'By Series'], ['books', 'All Books']] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={mode === value} onClick={() => setMode(value)} className={`min-h-11 rounded-full border px-4 text-sm font-800 ${mode === value ? 'border-umber bg-umber text-cream' : 'border-gold/40 bg-cream text-umber'}`}>{label}</button>)}</div>
+    <div className="flex flex-wrap items-center justify-between gap-3"><button type="button" onClick={() => setFiltersOpen(true)} aria-expanded={filtersOpen} className="tb-button-secondary tb-cut-sm min-h-11 px-4"><AnimatedIcon name="filter" size={16} fallback={SlidersHorizontalIcon}/> Filters</button><div className="flex min-w-0 flex-wrap items-center gap-2"><label htmlFor="catalog-sort" className="text-xs font-800">Sort</label><select id="catalog-sort" value={sort} onChange={event => setSort(event.target.value as Sort)} className="tb-input min-h-11 rounded-lg px-3 text-xs"><option value="relevance">Relevance</option><option value="title">Title A–Z</option><option value="title-desc">Title Z–A</option><option value="volume">Volume number</option><option value="author">Author name</option><option value="newest">Recently added</option><option value="oldest">Oldest added</option><option value="availability">Available first</option></select><button type="button" aria-label="Grid view" aria-pressed={layout === 'grid'} onClick={() => setLayout('grid')} className="tb-input grid h-11 w-11 place-items-center rounded-lg"><LayoutGridIcon className="h-4 w-4"/></button><button type="button" aria-label="List view" aria-pressed={layout === 'list'} onClick={() => setLayout('list')} className="tb-input grid h-11 w-11 place-items-center rounded-lg"><ListIcon className="h-4 w-4"/></button></div></div>
     <div className="flex flex-wrap items-center gap-2 text-sm">
       <strong aria-live="polite" className="mr-2 text-umber">{results.length.toLocaleString()} {results.length === 1 ? 'result' : 'results'}</strong>
       {query && <Chip text={`Search: ${query}`} remove={() => { setDraft(''); onQueryChange(''); }} />}
