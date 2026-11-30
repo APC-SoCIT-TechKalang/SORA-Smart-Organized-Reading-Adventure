@@ -20,6 +20,7 @@ import { printBookLabels, type BookLabel } from "./BookBarcodeLabels";
 import { updateCatalogIdentity } from "../../lib/catalog-title";
 import { normalizeAgeRating } from "../../lib/age-rating";
 import { AgeRatingSelect } from "./AgeRatingSelect";
+import { SeriesSelector } from "./SeriesSelector";
 
 type Props = {
   data: { shelves: Shelf[] };
@@ -839,14 +840,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
               <div className="grid grid-cols-2 gap-3">
                 <label className={label}>
                   Series
-                  <input
-                    value={form.series_name}
-                    onChange={(event) =>
-                      update("series_name", event.target.value)
-                    }
-                    placeholder="Series name"
-                    className={input}
-                  />
+                  <SeriesSelector value={form.series_name} bookType={form.book_type} onChange={value => update("series_name", value)} className={input} />
                   <span className="mt-1 text-[10px] font-normal normal-case tracking-normal text-[#856a55]">Use the same verified series name as existing volumes so readers find them together.</span>
                 </label>
                 <label className={label}>

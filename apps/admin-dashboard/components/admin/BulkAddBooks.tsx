@@ -8,6 +8,7 @@ import { updateCatalogIdentity } from "../../lib/catalog-title";
 import { normalizeAgeRating } from "../../lib/age-rating";
 import type { Shelf } from "./dashboard-data";
 import { AgeRatingSelect } from "./AgeRatingSelect";
+import { SeriesSelector } from "./SeriesSelector";
 import { printBookLabels, type BookLabel } from "./BookBarcodeLabels";
 import { bookImportTemplate, bulkRowError, catalogGenreSummary, cleanBookGenres, emptyBulkRow, expandBookQuantities, fillRepeatedBooks, normalizeBookIsbn, parseBookBatch, validBookIsbn, type BulkBookRow } from "./book-batch";
 
@@ -126,7 +127,7 @@ function QueueCard({row,index,shelves,showError,expanded,toggle,edit,remove,spli
       <p className="mb-3 font-serif text-base text-[#65432d]">Catalog details</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <Input label="ISBN" value={row.isbn} onChange={value=>edit(index,"isbn",value)}/><Input label="Title *" value={row.title} disabled={catalogLocked} onChange={value=>edit(index,"title",value)}/>
-        <Input label="Author *" value={row.author} disabled={catalogLocked} onChange={value=>edit(index,"author",value)}/><Input label="Series" value={row.series_name} disabled={catalogLocked} onChange={value=>edit(index,"series_name",value)}/>
+        <Input label="Author *" value={row.author} disabled={catalogLocked} onChange={value=>edit(index,"author",value)}/><label className="text-[10px] font-bold uppercase tracking-[.12em] text-[#765640]">Series<SeriesSelector value={row.series_name} bookType={row.book_type} disabled={catalogLocked} onChange={value=>edit(index,"series_name",value)} className={`${field} mt-1 disabled:bg-[#f3eadf]`} /></label>
         <Input label="Volume" value={row.volume_number} disabled={catalogLocked} onChange={value=>edit(index,"volume_number",value)}/><Input label="Original title" value={row.original_title} disabled={catalogLocked} placeholder="Native-language title" onChange={value=>edit(index,"original_title",value)}/>
         <Input label="Romanized title" value={row.romanized_title} disabled={catalogLocked} onChange={value=>edit(index,"romanized_title",value)}/><Input label="Publisher" value={row.publisher} disabled={catalogLocked} onChange={value=>edit(index,"publisher",value)}/>
         <Input label="Publication date" value={row.publication_date} disabled={catalogLocked} placeholder="YYYY-MM-DD or year" onChange={value=>edit(index,"publication_date",value)}/><Input label="Imprint" value={row.imprint} disabled={catalogLocked} onChange={value=>edit(index,"imprint",value)}/>

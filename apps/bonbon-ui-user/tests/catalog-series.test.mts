@@ -55,9 +55,19 @@ test('groups verified series punctuation variants and leaves unrelated creators 
   const groups = groupCatalog([
     book('1', 'The Quest, Volume 1', 1, 'The Quest: Origins'),
     book('2', 'The Quest, Volume 2', 2, 'The Quest - Origins'),
-    { ...book('3', 'The Quest, Volume 3', 3, 'The Quest: Origins'), author: 'Other Creator' },
+    { ...book('3', 'The Quest, Volume 3', 3), author: 'Other Creator' },
   ]);
   assert.equal(groups.length, 2);
   assert.equal(groups[0].distinctVolumes, 2);
   assert.deepEqual(groups[0].volumes.map(item => item.id), ['1', '2']);
+});
+
+test('explicit series metadata keeps volumes together despite inconsistent creator imports', () => {
+  const groups = groupCatalog([
+    book('1', 'Fairy Tail, Volume 1', 1, 'Fairy Tail'),
+    { ...book('2', 'Fairy Tail, Volume 2', 2, 'Fairy Tail'), author: 'Translator Name' },
+    book('3', 'Fairy Tail, Volume 3', 3, 'Fairy Tail'),
+  ]);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].distinctVolumes, 3);
 });
