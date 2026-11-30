@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registrationDate } from '../lib/book-registration-defaults.ts';
-import { bulkRowError, emptyBulkRow, markAllBooksReviewed } from '../components/admin/book-batch.ts';
+import { bulkRowError, emptyBulkRow, markAllBooksReviewed, sortRegistrationQueue } from '../components/admin/book-batch.ts';
+
+test('registration order is stable and numeric despite provider completion order', () => {
+  const rows = [10, 2, 1].map(n => ({ ...emptyBulkRow(), isbn: String(n), series_name: 'Sample', volume_number: String(n) }));
+  assert.deepEqual(sortRegistrationQueue(rows).map(row => row.volume_number), ['1','2','10']);
+  assert.deepEqual(rows.map(row => row.volume_number), ['10','2','1']);
+});
 
 test('registration defaults use the Manila calendar date across UTC midnight', () => {
   assert.equal(registrationDate(new Date('2026-11-30T17:00:00Z')), '2026-12-01');

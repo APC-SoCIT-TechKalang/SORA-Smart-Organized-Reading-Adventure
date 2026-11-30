@@ -23,6 +23,7 @@ import { normalizeGenreLabels } from "../../../../shared/catalog-genres";
 import { AgeRatingSelect } from "./AgeRatingSelect";
 import { ArchivedEditionNotice } from "./ArchivedEditionNotice";
 import { CoverFinder } from "./CoverFinder";
+import { ExistingEditionEditor } from "./ExistingEditionEditor";
 import { SeriesSelector } from "./SeriesSelector";
 import { BookConditionSelect } from "./BookConditionSelect";
 import { registrationDate } from "../../lib/book-registration-defaults";
@@ -694,6 +695,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
             </div>
             {lookingUp && <LookupActivity />}
             {form.isbn && !validIsbn(completeIsbn(form.isbn)) && <p className="mt-2 text-[10px] font-semibold text-red-700">Invalid ISBN checksum.</p>}
+            {existingBookId && <ExistingEditionEditor bookId={existingBookId} />}
             {archived && existingBookId && <ArchivedEditionNotice title={form.title} author={form.author} cover={form.cover_image_url} isbn={form.isbn} bookId={existingBookId} onRestored={()=>setArchived(false)} />}
             {lookupMessage && !lookupSource && (
               <p

@@ -2,6 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {standardCatalogTitle,updateCatalogIdentity} from '../lib/catalog-title.ts';
 import {parseEditionTitle,emptyBookMetadata,toFormMetadata} from '../app/api/catalog/lookup/metadata.ts';
+import { cleanSeriesName, synopsisNeedsEnglish } from '../../../shared/catalog-identity.ts';
+
+test('repeated provider volume labels normalize once without damaging numbered series', () => {
+  for (const title of ['One Piece Vol., Vol. 3','One Piece, Vol. 3, Vol. 3','One Piece Volume, Volume 3']) {
+    const parts = parseEditionTitle(title);
+    assert.equal(parts.series, 'One Piece'); assert.equal(parts.volume, '3');
+    const display = standardCatalogTitle(title, parts.series, parts.volume, 'Manga');
+    assert.equal(display, 'One Piece, Vol. 3');
+    assert.equal(standardCatalogTitle(display, parts.series, parts.volume, 'Manga'), display);
+  }
+  for (const name of ['Kaiju No. 8','86—EIGHTY-SIX','20th Century Boys']) assert.equal(cleanSeriesName(name),name);
+  assert.equal(synopsisNeedsEnglish('魔法の物語'),true);
+  assert.equal(synopsisNeedsEnglish('A story about friendship.'),false);
+});
 
 test('edition formatting is deterministic and idempotent across manga series',()=>{
   for(const series of ['Fairy Tail','Black Clover','Naruto','One Piece','Sakamoto Days','Kaiju No. 8']) {

@@ -134,6 +134,12 @@ export function markAllBooksReviewed(rows: BulkBookRow[]): BulkBookRow[] {
   return rows.map(row => row.archived ? row : { ...row, reviewed: true });
 }
 
+export function sortRegistrationQueue(rows: BulkBookRow[]): BulkBookRow[] {
+  return [...rows].sort((a,b) => (a.series_name || a.title).localeCompare(b.series_name || b.title, undefined, { numeric: true })
+    || (a.volume_number ? Number(a.volume_number) : Infinity) - (b.volume_number ? Number(b.volume_number) : Infinity)
+    || a.isbn.localeCompare(b.isbn));
+}
+
 export function normalizeBookIsbn(input: string) {
   const value = input.toUpperCase().replace(/[\s-]/g, "");
   if (!/^\d{9}[\dX]$/.test(value) || !validBookIsbn(value)) return value;

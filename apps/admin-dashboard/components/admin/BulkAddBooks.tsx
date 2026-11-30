@@ -12,11 +12,12 @@ import { ArchivedEditionNotice } from "./ArchivedEditionNotice";
 import { CoverFinder, findEditionCovers } from "./CoverFinder";
 import { BookConditionSelect } from "./BookConditionSelect";
 import { registrationDate } from "../../lib/book-registration-defaults";
+import { ExistingEditionEditor } from "./ExistingEditionEditor";
 import { SeriesSelector } from "./SeriesSelector";
 import { printBookLabels, type BookLabel } from "./BookBarcodeLabels";
 import { LookupActivity } from "./LookupActivity";
 import { ConfirmRemoval } from "./ConfirmRemoval";
-import { markAllBooksReviewed, bookImportTemplate, bulkRowError, catalogGenreSummary, cleanBookGenres, emptyBulkRow, expandBookQuantities, fillRepeatedBooks, normalizeBookIsbn, parseBookBatch, removeQueuedRows, validBookIsbn, type BulkBookRow } from "./book-batch";
+import { sortRegistrationQueue, markAllBooksReviewed, bookImportTemplate, bulkRowError, catalogGenreSummary, cleanBookGenres, emptyBulkRow, expandBookQuantities, fillRepeatedBooks, normalizeBookIsbn, parseBookBatch, removeQueuedRows, validBookIsbn, type BulkBookRow } from "./book-batch";
 
 type Mode = "collection" | "new";
 type ExistingBook = { series_name?:string|null; volume_number?:number|null; book_id:number; isbn:string; title:string; book_genre:string|null; book_type:string; age_rating:number; coverimage_url:string|null; archived_at:string|null; authors:{author_firstname:string;author_lastname:string}|null };
@@ -136,7 +137,7 @@ export function BulkAddBooks({ data, close, run }:Props) {
         }
       }));
     }catch(cause){setError(cause instanceof Error?cause.message:"Could not start the ISBN lookup.");}
-    finally{setBusy(false);setPendingIsbns([]);}
+    finally{setRows(current=>sortRegistrationQueue(current));setEditingIndex(null);setBusy(false);setPendingIsbns([]);}
   };
 
   const retryMissingCovers=async()=>{
@@ -182,7 +183,7 @@ export function BulkAddBooks({ data, close, run }:Props) {
         }
       }));
     }catch(cause){autoImportPaused.current=true;setError(cause instanceof Error?cause.message:"Could not start metadata enrichment.");}
-    finally{setBusy(false);setPendingIsbns([]);}
+    finally{setRows(current=>sortRegistrationQueue(current));setEditingIndex(null);setBusy(false);setPendingIsbns([]);}
   };
 
   useEffect(()=>{
@@ -269,6 +270,7 @@ function QueueCard({row,index,shelves,showError,expanded,toggle,edit,selected,se
       <button aria-label={`Edit ${row.title||"item"}`} onClick={toggle} className="rounded-xl p-2 text-[#87583a] hover:bg-[#f4e6d3]"><Pencil size={14}/></button>
       <button type="button" aria-label={`Remove ${row.title||row.isbn} from queue`} onClick={remove} className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-rose-700 hover:bg-rose-50"><Trash2 size={15}/></button>
     </div>
+    {row.existingBookId && <ExistingEditionEditor bookId={row.existingBookId} onSaved={retry} />}
     {row.archived && row.existingBookId && <ArchivedEditionNotice title={row.title} author={row.author} cover={row.cover_image_url} isbn={row.isbn} bookId={row.existingBookId} onRestored={()=>edit(index,"archived",false)} />}
     {lookupError&&<div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-[#fff0e8] px-3 py-2 text-[11px] text-[#9a3515]"><span>{lookupError}</span><button type="button" onClick={retry} className="shrink-0 rounded-lg border border-[#cb8c68] px-2 py-1 font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#a83d12]">Retry</button></div>}
     {expanded&&<div className="mt-3 rounded-2xl border border-[#e5cda9] bg-[#fffdf8] p-4 shadow-sm">

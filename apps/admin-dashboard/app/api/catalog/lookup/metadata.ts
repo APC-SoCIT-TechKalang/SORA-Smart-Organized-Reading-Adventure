@@ -1,4 +1,5 @@
 import { standardCatalogTitle } from "../../../../lib/catalog-title.ts";
+import { cleanSeriesName, cleanVolumeMarkers } from '../../../../../../shared/catalog-identity.ts';
 import { normalizeGenreLabels } from "../../../../../../shared/catalog-genres.ts";
 export { isMetadataIdentifier, normalizeGenreLabels } from "../../../../../../shared/catalog-genres.ts";
 export type BookMetadata = {
@@ -120,6 +121,7 @@ export function emptyBookMetadata(isbn: string): BookMetadata {
 }
 
 export function parseEditionTitle(title: string) {
+  title = cleanVolumeMarkers(title);
   const normalized = title.replace(/[–—]/g, "-").replace(/\s+/g, " ").trim();
   const range = normalized.match(/\(\s*vol(?:ume)?s?\.?\s*(\d+(?:\.\d+)?\s*-\s*\d+(?:\.\d+)?)\s*\)/i)?.[1]?.replace(/\s/g, "") ?? "";
   const omnibus = normalized.match(/^(.*?)[\s,:-]+omnibus(?:\s+(?:vol(?:ume)?\.?\s*)?)?\s*(\d+(?:\.\d+)?)\b/i);
@@ -129,7 +131,7 @@ export function parseEditionTitle(title: string) {
   if (numberedSubtitle && Number(numberedSubtitle[2]) < 1900)
     return { series: numberedSubtitle[1].trim(), volume: numberedSubtitle[2], collectedVolumeRange: range };
   const explicit = normalized.match(/^(.*?)(?:[,.\s:-]+(?:vol(?:ume)?\.?|book)\s*#?\s*)(\d+(?:\.\d+)?)\b/i);
-  if (explicit) return { series: explicit[1].replace(/[(:\s-]+$/, "").trim(), volume: explicit[2], collectedVolumeRange: range };
+  if (explicit) return { series: cleanSeriesName(explicit[1].replace(/[(:\s-]+$/, "").trim()), volume: explicit[2], collectedVolumeRange: range };
   const japanese = normalized.match(/^(.*?)\s*第?(\d+)巻$/u);
   if (japanese) return { series: japanese[1].trim(), volume: String(Number(japanese[2])), collectedVolumeRange: range };
   if (/\b(?:no\.|chapter|edition|part)\s*\d+$/i.test(normalized)) return { series: "", volume: "", collectedVolumeRange: range };
@@ -404,6 +406,9 @@ function normalizeDemographic(value: string) {
 
 export function mergeMetadata(primary: BookMetadata, ...fallbacks: BookMetadata[]) {
   const result: BookMetadata = { ...primary, authors: [...primary.authors], contributors: [...primary.contributors], genres: [...primary.genres], themes: [...primary.themes], coverUrls: [...primary.coverUrls] };
+  const productionCredits = result.authors.filter(name => /\b(translator|editor|letterer|typesetter)\b/i.test(name));
+  result.authors = result.authors.filter(name => !productionCredits.includes(name));
+  result.contributors = cleanLabels([...result.contributors, ...productionCredits]);
   const scalarKeys: Array<keyof BookMetadata> = ["isbn10", "isbn13", "title", "originalTitle", "romanizedTitle", "series", "volume", "collectedVolumeRange", "publisher", "publicationDate", "imprint", "demographic", "ageRating", "bookType", "format", "description"];
   for (const fallback of fallbacks) {
     for (const key of scalarKeys) if (!result[key] && fallback[key]) (result[key] as string) = fallback[key] as string;

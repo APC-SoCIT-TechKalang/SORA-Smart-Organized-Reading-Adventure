@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { catalogProviderFetch } from "../../../../lib/catalog-provider-fetch";
 import { archiveEdition } from "./archive-provider";
+import { cleanSeriesName, synopsisNeedsEnglish } from '../../../../../../shared/catalog-identity';
 import { createClient } from "@supabase/supabase-js";
 import { standardCatalogTitle } from "../../../../lib/catalog-title";
 import {
@@ -529,7 +530,7 @@ export async function openRouter(
   const cacheKey = JSON.stringify(evidence);
   const cached = enrichmentCache.get(cacheKey);
   if (!bypassCache && cached && cached.expires > Date.now()) return cached.value;
-  const prompt = `Complete and check this ISBN's catalog metadata using the supplied evidence and trustworthy knowledge of the named work. Correct a populated field when it is inconsistent or clearly misclassified; do not merely append to source categories. Prefer verified_display_choices where present, but propose a romanized creator or English series when an ISBN provider omitted it. Keep Japanese script only in original_title. Use display_volume only when the exact ISBN title or another exact-edition source establishes the number. Suggest an official English edition title and book_type (Manga, Light Novel, Adult Manga, Comic, or Other). Genres must be English story genres, not franchise or series identifiers, source tags, themes, tropes, demographics, or material types. Keep those facets separate in themes and demographic. Supply a spoiler-free description only when supported. Do not change ISBN, publisher, publication date, or cover. Leave uncertain facts empty; never invent a creator, volume, plot detail, or edition. Return JSON only with exactly the schema fields. confidence describes the whole suggestion. Evidence:\n${JSON.stringify(evidence)}`;
+  const prompt = `Complete and check this ISBN's catalog metadata using the supplied evidence and trustworthy knowledge of the named work. Correct a populated field when it is inconsistent or clearly misclassified; do not merely append to source categories. Prefer verified_display_choices where present, but propose a romanized creator or English series when an ISBN provider omitted it. Keep Japanese script only in original_title. Use display_volume only when the exact ISBN title or another exact-edition source establishes the number. Suggest an official English edition title and book_type (Manga, Light Novel, Adult Manga, Comic, or Other). Genres must be English story genres, not franchise or series identifiers, source tags, themes, tropes, demographics, or material types. Keep those facets separate in themes and demographic. If the supplied description is not English, translate its meaning into one natural English paragraph, preserving names and edition details. Do not add plot facts. Supply a spoiler-free description only when supported. Do not change ISBN, publisher, publication date, or cover. Leave uncertain facts empty; never invent a creator, volume, plot detail, or edition. Return JSON only with exactly the schema fields. confidence describes the whole suggestion. Evidence:\n${JSON.stringify(evidence)}`;
   const headers = {
     "Content-Type": "application/json",
     Authorization: `Bearer ${apiKey}`,
@@ -679,7 +680,7 @@ export function applyAiSuggestions(metadata: FormMetadata, enrichment: GeminiEnr
     metadata.genres = englishGenres; applied.push("genres");
   }
   const synopsis = professionalSynopsis(enrichment.description);
-  if (!metadata.description && synopsis) { metadata.description = synopsis; applied.push("description"); }
+  if ((!metadata.description || synopsisNeedsEnglish(metadata.description)) && synopsis && !synopsisNeedsEnglish(synopsis)) { metadata.description = synopsis; applied.push("description"); }
   return applied;
 }
 
@@ -996,7 +997,7 @@ export async function POST(request: NextRequest) {
     const genreSources = [...found, ...mangaEnrichments].map(result => normalizeGenreLabels(result.metadata?.genres ?? []).join(", ")).filter(Boolean);
     const genresDisagree = new Set(genreSources.map(value => value.toLocaleLowerCase())).size > 1;
     const classificationNeedsReview = !existingBookId && genreSources.length < 2;
-    const needsAiCleanup = !metadata.title || isMetadataIdentifier(metadata.title) || !metadata.author || hasJapaneseCharacters(metadata.author) || /\b(?:translator|editor|letterer|typesetter)\b/i.test(metadata.author) || !metadata.series_name || isMetadataIdentifier(metadata.series_name) || Boolean(metadata.series_name && !metadata.volume_number) || !metadata.genres || genresDisagree || classificationNeedsReview || metadata.book_type === "Other" || !metadata.description || !metadata.age_rating;
+    const needsAiCleanup = !metadata.title || isMetadataIdentifier(metadata.title) || !metadata.author || hasJapaneseCharacters(metadata.author) || /\b(?:translator|editor|letterer|typesetter)\b/i.test(metadata.author) || !metadata.series_name || isMetadataIdentifier(metadata.series_name) || Boolean(metadata.series_name && !metadata.volume_number) || !metadata.genres || genresDisagree || classificationNeedsReview || metadata.book_type === "Other" || !metadata.description || synopsisNeedsEnglish(metadata.description) || !metadata.age_rating;
     const needsIdentityChoice = verifiedChoices.titles.length > 1 || verifiedChoices.authors.length > 1 || verifiedChoices.series.length > 1;
     if (needsAiCleanup || needsIdentityChoice || body.forceAi === true) {
       try {
@@ -1013,6 +1014,11 @@ export async function POST(request: NextRequest) {
       }
     }
     metadata.description = professionalSynopsis(metadata.description);
+    metadata.series_name = cleanSeriesName(metadata.series_name);
+    if (synopsisNeedsEnglish(metadata.description)) {
+      metadata.description = "";
+      aiUnavailable = true;
+    }
     if (hasJapaneseCharacters(metadata.series_name) || isMetadataIdentifier(metadata.series_name)) {
       metadata.original_title ||= metadata.series_name;
       metadata.series_name = "";
