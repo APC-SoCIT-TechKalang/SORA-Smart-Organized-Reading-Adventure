@@ -87,7 +87,7 @@ async function loadVerifiedCatalog(request: RequestLike): Promise<CatalogBook[]>
   const authorization = header(request, 'authorization');
   const books: CatalogBook[] = [];
   for (let offset = 0; offset < 10000; offset += 500) {
-    const url = `${base}/rest/v1/books?select=${encodeURIComponent(select)}&order=book_id.asc&limit=500&offset=${offset}`;
+    const url = `${base}/rest/v1/books?select=${encodeURIComponent(select)}${replacement ? '&archived_at=is.null' : ''}&order=book_id.asc&limit=500&offset=${offset}`;
     const result = await fetch(url, { headers: { apikey: key, Authorization: authorization?.startsWith('Bearer ') ? authorization : `Bearer ${key}`, 'Accept-Profile': schema }, signal: AbortSignal.timeout(8000) });
     if (!result.ok) throw new Error(`Catalog query failed (${result.status})`);
     const page = await result.json() as Record<string, unknown>[];

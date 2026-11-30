@@ -8,6 +8,15 @@ const book = (id: string, title: string, volume: number, seriesName: string | nu
   plateColor: '#59351e', plateInk: '#fff9ef',
 });
 
+test('archived editions leave the active catalog and restore without losing identity', () => {
+  const active = book('1', 'Sample Volume 1', 1, 'Sample');
+  const archived = { ...book('2', 'Sample Volume 2', 2, 'Sample'), archivedAt: '2026-11-30T00:00:00Z' };
+  assert.equal(groupCatalog([active, archived])[0].copies, 1);
+  const restored = groupCatalog([active, { ...archived, archivedAt: null }]);
+  assert.equal(restored[0].distinctVolumes, 2);
+  assert.deepEqual(restored[0].volumes.map(item => item.id), ['1', '2']);
+});
+
 test('groups distinct volumes numerically and keeps standalone books separate', () => {
   const groups = groupCatalog([
     book('10', 'Fairy Tail, Volume 10', 10, 'Fairy Tail'),

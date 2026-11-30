@@ -3,6 +3,7 @@ export type Rarity = 3 | 4 | 5;
 export type QuestTrack = 'daily' | 'weekly' | 'seasonal';
 
 export interface Volume {
+  archivedAt?: string | null;
   seriesName?: string | null;
   bookType?: string | null;
   themes?: string | null;

@@ -5,6 +5,7 @@ import { database } from './supabase';
 export const usesReplacementSchema = import.meta.env.VITE_SORA_SCHEMA === 'sora_v2';
 
 interface ReplacementBook {
+  archived_at?: string | null;
   book_id: number;
   series_name: string | null;
   book_type: string | null;
@@ -81,6 +82,7 @@ function toVolume(book: ReplacementBook, signedIn: boolean, publicAvailable?: nu
   return {
     physicalCopies: signedIn ? (book.book_copies ?? []).map(copy => ({ copyId: copy.copy_id, status: copy.copy_status, shelfLocation: copy.shelf_location })) : undefined,
     id: String(book.book_id),
+    archivedAt: book.archived_at,
     seriesName: book.series_name,
     bookType: book.book_type,
     themes: book.themes,
@@ -107,7 +109,7 @@ function toVolume(book: ReplacementBook, signedIn: boolean, publicAvailable?: nu
 export async function loadReplacementLibrary(session: Session | null): Promise<ReplacementLibraryData> {
   const books = await readAll<ReplacementBook>(
     'books',
-    'book_id,title,series_name,book_type,themes,created_at,original_title,isbn,volume_number,publisher,book_description,coverimage_url,book_genre,authors(author_firstname,author_lastname)'
+    'book_id,title,series_name,book_type,themes,created_at,original_title,isbn,volume_number,publisher,book_description,coverimage_url,book_genre,archived_at,authors(author_firstname,author_lastname)'
       + (session ? ',book_copies(copy_id,copy_status,shelf_location)' : ''),
     'book_id',
   );

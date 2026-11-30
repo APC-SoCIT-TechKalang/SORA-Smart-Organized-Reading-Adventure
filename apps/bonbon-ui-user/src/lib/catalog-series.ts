@@ -24,6 +24,7 @@ export function catalogVolumeNumber(volume: Volume): number | null {
 }
 
 export function groupCatalog(volumes: Volume[]): CatalogSeries[] {
+  volumes = volumes.filter(volume => !volume.archivedAt);
   const explicit = new Map<string, Volume[]>();
   for (const volume of volumes) {
     const found = candidate(volume);

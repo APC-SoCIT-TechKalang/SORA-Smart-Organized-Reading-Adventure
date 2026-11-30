@@ -6,8 +6,9 @@ import { BookOpenCheck, Check, Layers3, LoaderCircle, Sparkles, X } from "lucide
 import { database } from "../../lib/supabase";
 import { AgeRatingSelect } from "./AgeRatingSelect";
 
-type Field = "age_rating" | "book_description" | "book_genre" | "demographic" | "themes" | "publisher" | "imprint" | "book_type";
+type Field = "series_name" | "age_rating" | "book_description" | "book_genre" | "demographic" | "themes" | "publisher" | "imprint" | "book_type";
 const fields: { key: Field; label: string; hint: string; placeholder: string; wide?: boolean }[] = [
+  { key: "series_name", label: "Series name", hint: "Shared series; individual volume numbers stay unchanged", placeholder: "Enter verified series name" },
   { key: "age_rating", label: "Age rating", hint: "Everyone, Teen, or Older Teen", placeholder: "Choose age rating" },
   { key: "book_type", label: "Book type", hint: "Catalogue format", placeholder: "Choose a type" },
   { key: "book_genre", label: "Genre", hint: "Primary catalogue genre", placeholder: "e.g. Action" },
@@ -21,7 +22,7 @@ type Run = (action: () => PromiseLike<{ error: unknown }>, success: string) => P
 
 export function BulkEditVolumes({ ids, title, close, run, done }: { ids: number[]; title: string; close: () => void; run: Run; done: () => void }) {
   const [enabled, setEnabled] = useState<Field[]>([]);
-  const [values, setValues] = useState<Record<Field, string>>({ age_rating: "", book_description: "", book_genre: "", demographic: "", themes: "", publisher: "", imprint: "", book_type: "" });
+  const [values, setValues] = useState<Record<Field, string>>({ series_name: "", age_rating: "", book_description: "", book_genre: "", demographic: "", themes: "", publisher: "", imprint: "", book_type: "" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const toggle = (field: Field) => setEnabled(current => current.includes(field) ? current.filter(item => item !== field) : [...current, field]);
@@ -35,6 +36,7 @@ export function BulkEditVolumes({ ids, title, close, run, done }: { ids: number[
       setError("Book type cannot be blank."); return;
     }
     const changes = Object.fromEntries(enabled.map(field => [field, field === "age_rating" ? Number(values[field]) : values[field]]));
+    if (!window.confirm(`Update ${ids.length} books? Fields: ${enabled.join(", ")}. Other fields stay unchanged.`)) return;
     setBusy(true);
     const ok = await run(() => database().schema("sora_v2").rpc("admin_bulk_edit_catalog", { p_book_ids: ids, p_changes: changes }), `${ids.length} volume${ids.length === 1 ? "" : "s"} updated`);
     setBusy(false);

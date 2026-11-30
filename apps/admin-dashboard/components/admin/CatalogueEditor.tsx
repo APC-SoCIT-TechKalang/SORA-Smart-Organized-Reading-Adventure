@@ -9,6 +9,7 @@ import { printBookLabels } from "./BookBarcodeLabels";
 import { EditCopyLocation, EditOneCopy, RegisterCopy } from "./EditCopyLocation";
 import { EditBookCover } from "./EditBookCover";
 import { BulkEditVolumes } from "./BulkEditVolumes";
+import { BookArchiveManager } from "./BookArchiveManager";
 import { InventoryAlerts } from "./InventoryAlerts";
 import { ReturnCartStation } from "./ReturnCartStation";
 import { projectCopy, type Book, type Copy } from "./dashboard-data";
@@ -160,6 +161,7 @@ export function CatalogueEditor({ revision, run, setDrawer, setBulkDrawer, shelv
   const stats = summary.data;
   const filterCount = Object.values(filters).filter(Boolean).length;
   return <div className="space-y-4">
+    <BookArchiveManager run={run} />
     <InventoryAlerts />
     {cartOpen && <ReturnCart revision={revision} close={() => setCartOpen(false)} onShelve={shelveCopy} onBulkComplete={() => { void summary.retry(); void result.retry(); }} />}
     <section aria-label="Book management workspace" className="catalogue-workspace rounded-2xl border bg-[#fffdf9]">
