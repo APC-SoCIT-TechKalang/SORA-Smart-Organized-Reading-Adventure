@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { catalogProviderFetch } from "../../../../lib/catalog-provider-fetch";
+import { temporaryAuthFailure } from "../../../../lib/authenticated-request";
 import { archiveEdition } from "./archive-provider";
 import { cleanSeriesName, synopsisNeedsEnglish } from '../../../../../../shared/catalog-identity';
 import { createClient } from "@supabase/supabase-js";
@@ -689,14 +690,16 @@ export async function POST(request: NextRequest) {
     const authorization = request.headers.get("authorization");
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
     const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-    if (!authorization || !supabaseUrl || !supabaseKey)
+    if (!supabaseUrl || !supabaseKey)
+      return NextResponse.json({ error: "The catalog authentication service is not configured. Contact the administrator.", code: "staff_auth_configuration" }, { status: 503 });
+    if (!authorization)
       return NextResponse.json(
         { error: "Staff authentication is required." },
         { status: 401 },
       );
     const client = createClient(supabaseUrl, supabaseKey, {
       global: { headers: { Authorization: authorization } },
-      auth: { persistSession: false },
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     });
     const replacementSchema = process.env.NEXT_PUBLIC_SORA_SCHEMA !== "public";
     const replacementClient = client.schema("sora_v2");
@@ -704,13 +707,15 @@ export async function POST(request: NextRequest) {
     const { data: authenticated, error: userError } = await client.auth.getUser(token);
     if (userError)
       return NextResponse.json(
-        { error: userError.status && userError.status >= 500 ? "Staff authentication is temporarily unavailable. Please retry." : "Your staff session could not be verified. Please sign in again." },
-        { status: userError.status && userError.status >= 500 ? 503 : 401 },
+        { error: temporaryAuthFailure(userError) ? "Staff authentication is temporarily unavailable. Please retry shortly." : "Your staff session could not be verified. Please sign in again.", code: temporaryAuthFailure(userError) ? "staff_auth_unavailable" : "staff_session_invalid" },
+        { status: temporaryAuthFailure(userError) ? 503 : 401 },
       );
     const { data: isAdmin, error: roleError } = replacementSchema
       ? await replacementClient.rpc("is_librarian")
       : await client.rpc("has_role", { required_role: "admin" });
-    if (roleError || !isAdmin)
+    if (roleError)
+      return NextResponse.json({ error: "Staff permissions could not be checked. Please retry shortly.", code: "staff_role_unavailable" }, { status: 503 });
+    if (!isAdmin)
       return NextResponse.json(
         { error: "Administrator access is required." },
         { status: 403 },
@@ -763,11 +768,11 @@ export async function POST(request: NextRequest) {
             { status: 429 },
           );
       }
-      let results = await Promise.allSettled([
+      const results = await Promise.allSettled([
         aniListCandidates(query, canonicalIsbn),
         jikanCandidates(query, canonicalIsbn),
       ]);
-      let candidates = results.flatMap((result) =>
+      const candidates = results.flatMap((result) =>
         result.status === "fulfilled" ? result.value : [],
       );
       return NextResponse.json({

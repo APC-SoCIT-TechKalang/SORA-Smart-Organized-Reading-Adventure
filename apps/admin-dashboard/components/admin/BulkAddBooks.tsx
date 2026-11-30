@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { BookOpen, Download, LoaderCircle, Pencil, Plus, Printer, ScanLine, Trash2, Upload, X } from "lucide-react";
 import { database, staffLookup } from "../../lib/supabase";
+import { StaffSignInRequiredError } from "../../lib/authenticated-request";
+import { decodeRegistrationDraft, encodeRegistrationDraft } from "../../lib/registration-draft";
 import { updateCatalogIdentity } from "../../lib/catalog-title";
 import { normalizeAgeRating } from "../../lib/age-rating";
 import type { Shelf } from "./dashboard-data";
@@ -49,6 +51,10 @@ export function BulkAddBooks({ data, close, run }:Props) {
   const [removing,setRemoving] = useState<{ids:string[];pending:string[]} | null>(null);
   const [reviewAllOpen,setReviewAllOpen] = useState(false);
   const [notice,setNotice] = useState("");
+  const [authRequired,setAuthRequired] = useState(false);
+  const [draftKey,setDraftKey] = useState("");
+  const [draftSaved,setDraftSaved] = useState(false);
+  const [draftReady,setDraftReady] = useState(false);
   const [bulkShelf,setBulkShelf] = useState(data.shelves[0] ? shelfName(data.shelves[0].name) : "");
   const requestIds = useRef<string[]>([]);
   const importedLookups = useRef(new Set<string>());
@@ -59,6 +65,51 @@ export function BulkAddBooks({ data, close, run }:Props) {
   const copies = rows.reduce((sum,row)=>sum+row.quantity,0);
   const invalidCount = rows.filter(row=>bulkRowError(row)).length;
   const importRemaining = new Set(rows.filter(row=>!row.existingBookId&&validBookIsbn(row.isbn)&&!importedLookups.current.has(normalizeBookIsbn(row.isbn))).map(row=>normalizeBookIsbn(row.isbn))).size;
+
+  useEffect(()=>{
+    let cancelled=false;
+    void database().auth.getSession().then(({data:{session}})=>{
+      if(cancelled)return;
+      if(!session){setAuthRequired(true);setDraftReady(true);return;}
+      const key=`sora-registration-draft:${session.user.id}`;
+      try{
+        const draft=decodeRegistrationDraft(sessionStorage.getItem(key));
+        if(draft?.rows.length){setRows(draft.rows);requestIds.current=draft.requestIds;autoImportPaused.current=true;setNotice('Your unsaved registration queue was restored. Recheck incomplete books before registering.');}
+      }catch{setNotice('Browser storage is unavailable. Keep a copy of your queued ISBNs before leaving.');}
+      setDraftKey(key);
+      setDraftReady(true);
+    }).catch(()=>{if(!cancelled){setNotice('Could not load the saved queue. Retry after checking your connection.');setDraftReady(true);}});
+    return ()=>{cancelled=true;};
+  },[]);
+
+  useEffect(()=>{
+    if(!draftKey)return;
+    try{
+      if(labels.length||!rows.length)sessionStorage.removeItem(draftKey);
+      else sessionStorage.setItem(draftKey,encodeRegistrationDraft({rows,requestIds:requestIds.current}));
+      setDraftSaved(rows.length>0&&!labels.length);
+    }catch{setDraftSaved(false);setNotice('The queue could not be saved in this browser. Keep a copy of your ISBNs before signing in again.');}
+  },[draftKey,rows,labels,busy]);
+
+  const handleAuthFailure=(cause:unknown)=>{
+    if(!(cause instanceof StaffSignInRequiredError))return false;
+    autoImportPaused.current=true;setAuthRequired(true);setError(cause.message);
+    return true;
+  };
+
+  const downloadQueue=()=>{
+    const text=rows.flatMap(row=>Array.from({length:row.quantity},()=>row.isbn)).join('\n');
+    const url=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
+    const link=document.createElement('a');link.href=url;link.download='tankobonbon-queued-isbns.txt';link.click();URL.revokeObjectURL(url);
+  };
+
+  const signInAgain=async()=>{
+    // Save synchronously before sign-out unmounts the dashboard.
+    try{if(!draftKey)throw new Error('No draft owner');sessionStorage.setItem(draftKey,encodeRegistrationDraft({rows,requestIds:requestIds.current}));}
+    catch{setError('Download your queued ISBNs before signing out. Browser storage is unavailable.');return;}
+    const {error:signOutError}=await database().auth.signOut({scope:'local'});
+    if(signOutError)setError('Could not open sign-in. Download your ISBNs, then reload the page.');
+  };
 
   const checkCatalog = async(next:BulkBookRow[],version:number) => {
     const isbns=[...new Set(next.map(row=>normalizeBookIsbn(row.isbn)).filter(Boolean))];
@@ -81,7 +132,7 @@ export function BulkAddBooks({ data, close, run }:Props) {
 
   const loadText=async(text:string)=>{setError("");setBusy(true);const version=++queueVersion.current;try{await checkCatalog(parseBookBatch(text).map(row=>({...row,queueId:crypto.randomUUID()})),version);setVisibleCount(100);setSelectedIds([]);requestIds.current=[];importedLookups.current.clear();autoImportPaused.current=false;setLookupFailures({});}catch(cause){setError(cause instanceof Error?cause.message:"Could not read the import.");}finally{setBusy(false);}};
 
-  const fetchIsbn=async(isbn:string,_token:string,quantity=1,forceAi=false):Promise<BulkBookRow>=>{
+  const fetchIsbn=async(isbn:string,quantity=1,forceAi=false):Promise<BulkBookRow>=>{
     let response:Response;
     for(let attempt=0;;attempt++){
       response=await staffLookup({isbn,useAi:true,forceAi});
@@ -90,7 +141,9 @@ export function BulkAddBooks({ data, close, run }:Props) {
       await new Promise(resolve=>setTimeout(resolve,1000+Math.random()*500));
     }
     const result=await response.json() as LookupResponse;
+    if(response.status===401)throw new StaffSignInRequiredError();
     if(!response.ok)throw new Error(result.error||"No metadata was found.");
+    setAuthRequired(false);
     const meta=result.metadata||{};
     return {...emptyBulkRow(),isbn,quantity,title:meta.title||"",author:meta.author||"",original_title:meta.original_title||"",romanized_title:meta.romanized_title||"",contributors:meta.contributors||"",series_name:meta.series_name||"",volume_number:meta.volume_number||"",publisher:meta.publisher||"",publication_date:meta.publication_date||"",imprint:meta.imprint||"",genre:cleanBookGenres(meta.genres||meta.genre||"").join(", "),tags:meta.themes||"",demographic:meta.demographic||"",description:meta.description||"",format:meta.format||"Physical",book_type:meta.book_type||"",age_rating:normalizeAgeRating(meta.age_rating),shelf_location:shelves[0]||"",cover_image_url:result.coverCandidates?.[0]||meta.cover_image_url,coverCandidates:result.coverCandidates,existingBookId:result.existingBookId??undefined,archived:result.archived,reviewReasons:result.reviewFields||[],reviewed:false,metadataValidated:!(result.reviewFields||[]).length};
   };
@@ -116,23 +169,23 @@ export function BulkAddBooks({ data, close, run }:Props) {
     setRows(current=>{const updated=new Set<string>();return current.map(row=>{const isbn=normalizeBookIsbn(row.isbn);if(updated.has(isbn))return row;updated.add(isbn);return {...row,quantity:row.quantity+(counts.get(isbn)||0)};});});
     setScan("");
     if(!newIsbns.length)return;
+    // Queue every scan before starting network requests so a lost session cannot drop unprocessed ISBNs.
+    setRows(current=>[...current,...newIsbns.map(isbn=>({...emptyBulkRow(),queueId:batchIds.get(isbn),isbn,quantity:counts.get(isbn)||1,shelf_location:shelves[0]||""}))]);
     setBusy(true);setPendingIsbns(newIsbns);setCompletedLookups(0);
     try{
-      const {data:{session}}=await database().auth.getSession();
-      if(!session)throw new Error("Your staff session has expired. Sign in again.");
-      let cursor=0;
+      let cursor=0,paused=false;
       await Promise.all(Array.from({length:Math.min(3,newIsbns.length)},async()=>{
-        while(cursor<newIsbns.length){
+        while(!paused&&cursor<newIsbns.length){
           const isbn=newIsbns[cursor++];
           const requestId=batchIds.get(isbn);
           try{
-            const row=await fetchIsbn(isbn,session.access_token,Math.min(100,counts.get(isbn)||1));
-            if(lookupIds.current.get(isbn)===requestId)setRows(current=>fillRepeatedBooks([...current,{...row,queueId:requestId}]));
+            const row=await fetchIsbn(isbn,Math.min(100,counts.get(isbn)||1));
+            if(lookupIds.current.get(isbn)===requestId)setRows(current=>fillRepeatedBooks(current.map(item=>item.queueId===requestId?{...row,queueId:requestId}:item)));
             setLookupFailures(current=>{const next={...current};delete next[isbn];return next;});
           }catch(cause){
+            if(handleAuthFailure(cause))paused=true;
             const message=cause instanceof Error?cause.message:"Lookup failed";
-            if(lookupIds.current.get(isbn)===requestId){setRows(current=>[...current,{...emptyBulkRow(),queueId:requestId,isbn,quantity:Math.min(100,counts.get(isbn)||1),shelf_location:shelves[0]||""}]);
-            setLookupFailures(current=>({...current,[isbn]:message}));}
+            if(lookupIds.current.get(isbn)===requestId)setLookupFailures(current=>({...current,[isbn]:message}));
           }finally{setCompletedLookups(current=>current+1);setPendingIsbns(current=>current.filter(value=>value!==isbn));}
         }
       }));
@@ -152,12 +205,10 @@ export function BulkAddBooks({ data, close, run }:Props) {
     requestIds.current=[];
     setBusy(true);setPendingIsbns([isbn]);setCompletedLookups(0);
     try{
-      const {data:{session}}=await database().auth.getSession();
-      if(!session)throw new Error("Your staff session has expired. Sign in again.");
-      const row=await fetchIsbn(isbn,session.access_token,1,true);
+      const row=await fetchIsbn(isbn,1,true);
       setRows(current=>current.map(item=>normalizeBookIsbn(item.isbn)===isbn?mergeImportedMetadata(item,row):item));
       setLookupFailures(current=>{const next={...current};delete next[isbn];return next;});
-    }catch(cause){setLookupFailures(current=>({...current,[isbn]:cause instanceof Error?cause.message:"Lookup failed"}));setRows(current=>current.map(item=>normalizeBookIsbn(item.isbn)===isbn?{...item,reviewReasons:[...new Set([...(item.reviewReasons||[]),"metadata lookup failed"])],reviewed:false,metadataValidated:false}:item));}
+    }catch(cause){handleAuthFailure(cause);setLookupFailures(current=>({...current,[isbn]:cause instanceof Error?cause.message:"Lookup failed"}));setRows(current=>current.map(item=>normalizeBookIsbn(item.isbn)===isbn?{...item,reviewReasons:[...new Set([...(item.reviewReasons||[]),"metadata lookup failed"])],reviewed:false,metadataValidated:false}:item));}
     finally{setCompletedLookups(1);setPendingIsbns([]);setBusy(false);}
   };
 
@@ -168,17 +219,15 @@ export function BulkAddBooks({ data, close, run }:Props) {
     if(!isbns.length){setError("All valid new ISBNs in this import have been checked.");return;}
     setError("");setBusy(true);setPendingIsbns(isbns);setCompletedLookups(0);
     try{
-      const {data:{session}}=await database().auth.getSession();
-      if(!session)throw new Error("Your staff session has expired. Sign in again.");
-      let cursor=0;
+      let cursor=0,paused=false;
       await Promise.all(Array.from({length:Math.min(3,isbns.length)},async()=>{
-        while(cursor<isbns.length){
+        while(!paused&&cursor<isbns.length){
           const isbn=isbns[cursor++];
           try{
-            const found=await fetchIsbn(isbn,session.access_token,1,reprocess);
+            const found=await fetchIsbn(isbn,1,reprocess);
             setRows(current=>fillRepeatedBooks(current.map(row=>normalizeBookIsbn(row.isbn)===isbn?mergeImportedMetadata(row,found):row)));
             setLookupFailures(current=>{const next={...current};delete next[isbn];return next;});
-          }catch(cause){setLookupFailures(current=>({...current,[isbn]:cause instanceof Error?cause.message:"Lookup failed"}));setRows(current=>current.map(row=>normalizeBookIsbn(row.isbn)===isbn?{...row,reviewReasons:[...new Set([...(row.reviewReasons||[]),"metadata lookup failed"])],reviewed:false,metadataValidated:false}:row));}
+          }catch(cause){if(handleAuthFailure(cause))paused=true;setLookupFailures(current=>({...current,[isbn]:cause instanceof Error?cause.message:"Lookup failed"}));setRows(current=>current.map(row=>normalizeBookIsbn(row.isbn)===isbn?{...row,reviewReasons:[...new Set([...(row.reviewReasons||[]),"metadata lookup failed"])],reviewed:false,metadataValidated:false}:row));}
           finally{importedLookups.current.add(isbn);setCompletedLookups(current=>current+1);setPendingIsbns(current=>current.filter(value=>value!==isbn));}
         }
       }));
@@ -233,7 +282,9 @@ export function BulkAddBooks({ data, close, run }:Props) {
   return createPortal(<div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#3b281b]/55 p-2 backdrop-blur-sm"><section role="dialog" aria-modal="true" aria-labelledby="bulk-add-title" className="flex h-[min(96dvh,900px)] w-full max-w-[720px] flex-col overflow-hidden rounded-2xl border border-[#d89b39] bg-[#fffaf1] text-[#54341f] shadow-[0_24px_80px_rgba(67,37,18,.28)]">
     <header className="flex shrink-0 items-start justify-between gap-4 border-b border-[#efd8b5] px-4 py-4 sm:px-5"><div><p className="text-[10px] font-bold uppercase tracking-[.18em] text-[#b9481b]">Catalogue · Bulk registration</p><h2 id="bulk-add-title" className="mt-1 font-serif text-2xl leading-none">Bulk Add Books</h2><span className="mt-1 block text-[10px] text-[#957a65]">AI-assisted metadata</span><p className="mt-1.5 text-xs text-[#8a6e58]">Register multiple volumes in one session.</p></div><button aria-label="Close bulk registration" onClick={close} disabled={busy} className="rounded-xl p-2 text-[#54341f] hover:bg-[#f4e6d3]"><X size={18}/></button></header>
     {labels.length?<div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 sm:px-5"><Success labels={labels} close={close}/></div>:<>
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 sm:px-5">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 sm:px-5" inert={!draftReady} aria-busy={!draftReady}>
+      {!draftReady&&<p role="status" className="mt-3 text-xs">Loading your registration queue...</p>}
+      {authRequired&&<div role="alert" className="mt-3 rounded-xl border border-[#e6bc8b] bg-[#fff1df] p-3 text-xs text-[#794522]"><b>Sign in to resume metadata lookup</b><p className="mt-1">{draftSaved?'Your queue is saved in this tab. After signing in, reopen Bulk Add and choose Recheck incomplete books.':'Download your queued ISBNs before signing in again.'}</p><div className="mt-2 flex flex-wrap gap-2"><button type="button" disabled={busy} onClick={()=>void signInAgain()} className="rounded-lg bg-[#a23d13] px-3 py-2 font-bold text-white disabled:opacity-50">Sign in again</button><button type="button" onClick={downloadQueue} className="rounded-lg border border-[#c98a45] px-3 py-2 font-bold">Download queued ISBNs</button></div></div>}
       <div className="mt-3 grid grid-cols-2 gap-2"><ModeButton active={mode==="collection"} onClick={()=>setMode("collection")}><Upload size={14}/>Import Existing Collection</ModeButton><ModeButton active={mode==="new"} onClick={()=>setMode("new")}><ScanLine size={14}/>Register New Books</ModeButton></div>
       {mode==="collection"?<div className="mt-3 grid gap-3 rounded-xl border border-[#ead3b2] bg-[#fffdf8] p-3 sm:grid-cols-2"><label className="text-xs"><b>Upload CSV or TSV</b><span className="mt-1 block text-[11px] text-[#957a65]">Up to 5,000 rows. Quantity can represent copies.</span><input type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" disabled={busy} className="mt-3 block w-full text-[11px]" onChange={async event=>{const file=event.target.files?.[0];if(file)await loadText(await file.text());}}/><button type="button" onClick={downloadTemplate} className="mt-3 flex items-center gap-1 text-[11px] font-bold text-[#b9481b]"><Download size={13}/>Download template</button></label><div><label className="text-xs font-bold">Paste spreadsheet data<textarea rows={4} value={paste} onChange={event=>setPaste(event.target.value)} className={`${field} mt-1 font-mono text-[11px]`} placeholder="isbn,title,author,genre,quantity,shelf"/></label><button disabled={busy||!paste.trim()} onClick={()=>void loadText(paste)} className="mt-2 rounded-xl border border-[#d5aa6c] px-3 py-2 text-xs font-bold disabled:opacity-50">Load pasted rows</button></div></div>:<div className="mt-3"><div className="flex items-start gap-2"><div className="relative flex-1"><ScanLine className="absolute left-3 top-3 text-[#a98569]" size={15}/><textarea autoFocus aria-label="Scan, enter, or paste ISBNs" value={scan} rows={2} disabled={busy} onChange={event=>setScan(event.target.value)} onKeyDown={event=>{if(event.key==="Enter"&&!event.shiftKey){event.preventDefault();void lookup();}}} className={`${field} resize-y pl-9`} placeholder="Scan an ISBN or paste multiple ISBNs, one per line or comma-separated"/></div><button disabled={busy||!scan.trim()} onClick={()=>void lookup()} className="min-h-11 shrink-0 rounded-xl bg-[#b63f12] px-3 text-xs font-bold text-white shadow-sm disabled:opacity-50 sm:px-4"><Plus className="mr-1 inline" size={15}/>Add to queue</button></div><p className="mt-1.5 text-[11px] text-[#8a6e58]">Press Enter to scan continuously. Use Shift+Enter for a new line, or paste up to 500 ISBNs.</p></div>}
       {mode==="collection"&&rows.length>0&&importRemaining>0&&<div role="status" className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#ead3b2] bg-[#fff7e9] p-3 text-[11px] text-[#795a42]"><span>{autoImportPaused.current?"Metadata checks paused.":"Checking"} {importRemaining} remaining ISBN{importRemaining===1?"":"s"}{autoImportPaused.current?"":" in the background."}</span>{autoImportPaused.current&&<button type="button" onClick={()=>{autoImportPaused.current=false;void enrichImported();}} className="rounded-lg border border-[#c98a45] px-3 py-2 font-bold text-[#8a481d]">Retry checks</button>}</div>}

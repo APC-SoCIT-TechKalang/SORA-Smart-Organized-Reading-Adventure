@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { authenticatedJsonRequest } from './authenticated-request';
+import { authenticatedJsonRequest, createStaffTokenProvider } from './authenticated-request';
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 export const supabase = url && key ? createClient(url, key) : null;
@@ -9,20 +9,12 @@ export function database() {
   if (!supabase) throw new Error(setupMessage);
   return supabase;
 }
-let refreshingStaffSession: Promise<string> | null = null;
+const staffToken = createStaffTokenProvider({
+  getSession: () => database().auth.getSession(),
+  refreshSession: () => database().auth.refreshSession(),
+});
 export function staffLookup(body: unknown) {
-  return authenticatedJsonRequest('/api/catalog/lookup', body, async refresh => {
-    if (refresh) {
-      if (!refreshingStaffSession) refreshingStaffSession = database().auth.refreshSession().then(({ data, error }) => {
-        if (error || !data.session) throw new Error('Please sign in again to continue. Keep a copy of your queued ISBNs.');
-        return data.session.access_token;
-      }).finally(() => { refreshingStaffSession = null; });
-      return refreshingStaffSession;
-    }
-    const { data, error } = await database().auth.getSession();
-    if (error || !data.session) throw new Error('Please sign in again to continue. Keep a copy of your queued ISBNs.');
-    return data.session.access_token;
-  });
+  return authenticatedJsonRequest('/api/catalog/lookup', body, staffToken);
 }
 export function errorMessage(error: unknown) {
   return error && typeof error === 'object' && 'message' in error ? String(error.message) : 'Request failed. Please try again.';
