@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Camera, Check, ChevronLeft, ChevronRight, Gift, Nfc, QrCode, Search, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Gift, Nfc, QrCode, Search, X } from "lucide-react";
 import { subscribeToCardScanner } from "../../lib/card-scanner";
+import { ReaderCardCameraScanner } from "./ReaderCardCameraScanner";
 import { identifyReaderCard } from "../../lib/reader-card-identity";
 import { database, errorMessage } from "../../lib/supabase";
 import type { DashboardData, Reader, Reward } from "./dashboard-data";
@@ -29,9 +30,6 @@ export function CounterRewardRedemption({ data, onComplete, onClose }: { data: D
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const requestKey = useRef(crypto.randomUUID());
   const locked = useRef(false);
-  const video = useRef<HTMLVideoElement>(null);
-  const cameraStop = useRef<(() => void) | null>(null);
-  const cameraGeneration = useRef(0);
   const closeButton = useRef<HTMLButtonElement>(null);
   const firstFocus = useRef<HTMLInputElement>(null);
   const returnFocus = useRef<HTMLElement | null>(null);
@@ -53,15 +51,7 @@ export function CounterRewardRedemption({ data, onComplete, onClose }: { data: D
   const visibleRewards = filteredRewards.slice(page * pageSize, (page + 1) * pageSize);
   const maxPage = Math.max(0, Math.ceil(filteredRewards.length / pageSize) - 1);
 
-  const stopCamera = useCallback(() => {
-    cameraGeneration.current += 1;
-    cameraStop.current?.();
-    cameraStop.current = null;
-    if (video.current?.srcObject instanceof MediaStream)
-      video.current.srcObject.getTracks().forEach(track => track.stop());
-    if (video.current) video.current.srcObject = null;
-    setCameraOpen(false);
-  }, []);
+  const stopCamera = useCallback(() => setCameraOpen(false), []);
   const close = useCallback(() => {
     if (locked.current) return;
     stopCamera();
@@ -80,6 +70,10 @@ export function CounterRewardRedemption({ data, onComplete, onClose }: { data: D
   }, [stopCamera]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (cameraOpen) {
+        if (event.key === "Escape") { event.preventDefault(); stopCamera(); }
+        return;
+      }
       if (event.key === "Escape") { event.preventDefault(); close(); }
       if (event.key !== "Tab") return;
       const root = closeButton.current?.closest('[role="dialog"]');
@@ -91,7 +85,7 @@ export function CounterRewardRedemption({ data, onComplete, onClose }: { data: D
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [close]);
+  }, [cameraOpen, close, stopCamera]);
 
   const chooseReader = useCallback(async (next: Reader) => {
     if (locked.current) return;
@@ -122,25 +116,6 @@ export function CounterRewardRedemption({ data, onComplete, onClose }: { data: D
     if (step !== 1 || receipt) return;
     return subscribeToCardScanner(payload => void processScan(payload));
   }, [step, receipt, processScan]);
-  const openCamera = async () => {
-    if (busy || cameraOpen) return;
-    const generation = ++cameraGeneration.current;
-    setError(""); setCameraOpen(true);
-    try {
-      const { BrowserMultiFormatReader } = await import("@zxing/browser");
-      await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
-      if (generation !== cameraGeneration.current || !video.current) return;
-      const scanner = new BrowserMultiFormatReader(undefined, { delayBetweenScanAttempts: 200, delayBetweenScanSuccess: 750 });
-      const controls = await scanner.decodeFromConstraints(
-        { video: { facingMode: "environment" }, audio: false }, video.current!,
-        result => { if (result) void processScan(result.getText()); }
-      );
-      if (generation !== cameraGeneration.current) controls.stop();
-      else cameraStop.current = () => controls.stop();
-    } catch (cause) {
-      if (generation === cameraGeneration.current) { stopCamera(); setError(errorMessage(cause)); }
-    }
-  };
   const selectReward = (item: Reward) => {
     if (!item.is_available || item.stock_quantity < 1 || balance === null || balance < item.points_cost) return;
     setRewardId(item.reward_id); setHandoff(false); requestKey.current = crypto.randomUUID(); setError("");
@@ -188,9 +163,8 @@ export function CounterRewardRedemption({ data, onComplete, onClose }: { data: D
             <p className="text-sm text-[#6f5543]">Tap an RFID card or scan a Digital ID. Scanner input is heard anywhere on this screen.</p>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="rounded-2xl border border-[#d7a45c] bg-[#fff2d9] p-5"><Nfc className="text-[#c4800c]"/><strong className="mt-3 block font-serif text-lg">Tap physical ID</strong><span className="text-xs text-[#806b59]">Use the connected RFID reader.</span></div>
-              <div className="rounded-2xl border border-[#dfcdbb] bg-white p-5"><QrCode className="text-[#c4800c]"/><strong className="mt-3 block font-serif text-lg">Scan Digital ID</strong><span className="block text-xs text-[#806b59]">Scan the reader&apos;s QR code.</span><button type="button" onClick={() => void openCamera()} disabled={busy || cameraOpen} className="mt-3 min-h-11 rounded-lg border border-[#c4800c] px-3 text-xs font-bold text-[#6a321b] disabled:opacity-50"><Camera size={16} className="mr-2 inline text-[#c4800c]"/>Open camera</button></div>
+              <button type="button" onClick={() => { setError(""); setCameraOpen(true); }} disabled={busy || cameraOpen} className="flex min-h-36 flex-col items-start rounded-2xl border border-[#dfcdbb] bg-white p-5 text-left transition hover:border-[#c4800c] hover:bg-[#fffaf1] hover:shadow-md focus-visible:outline-2 focus-visible:outline-[#c4800c] disabled:opacity-50"><QrCode className="text-[#c4800c]" aria-hidden="true"/><strong className="mt-3 block font-serif text-lg">Scan Digital ID</strong><span className="block text-xs text-[#806b59]">Scan the reader&apos;s QR code.</span></button>
             </div>
-            {cameraOpen && <div className="rounded-xl bg-[#321b0f] p-3"><video ref={video} muted playsInline className="mx-auto max-h-56 w-full rounded-lg object-contain"/><button type="button" onClick={stopCamera} className="mt-2 min-h-10 rounded-lg bg-white px-3 text-sm font-bold">Stop camera</button></div>}
             <div><label htmlFor="reward-reader-search" className="block text-sm font-bold">Or find manually</label><div className="mt-2 flex items-center gap-2 rounded-xl border border-[#dfcdbb] bg-white px-3"><Search size={17} className="text-[#c4800c]"/><input ref={firstFocus} id="reward-reader-search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search reader by name or ID" className="min-h-11 w-full bg-transparent text-sm outline-none"/></div>
               {search.trim().length >= 2 && <div className="mt-2 max-h-40 overflow-y-auto rounded-xl border border-[#eadfd3] bg-white">{candidates.length ? candidates.map(item => <button key={item.user_id} type="button" onClick={() => void chooseReader(item)} disabled={busy} className="flex min-h-11 w-full items-center justify-between border-b border-[#eadfd3] px-3 text-left text-sm hover:bg-[#fff2d9]"><span>{item.first_name} {item.last_name}</span><span className="font-mono text-xs text-[#806b59]">{item.user_id.slice(0, 8)}</span></button>) : <p className="p-3 text-sm text-[#806b59]">No active readers found.</p>}</div>}
             </div>
@@ -213,5 +187,6 @@ export function CounterRewardRedemption({ data, onComplete, onClose }: { data: D
         {step === 3 && <button type="button" onClick={() => void confirm()} disabled={!handoff || busy} className="min-h-11 rounded-xl bg-[#953410] px-5 text-sm font-bold text-white disabled:opacity-40">{busy ? "Processing redemption…" : "Confirm Handoff & Redeem"}</button>}
       </footer>}
     </section>
+    {cameraOpen && <ReaderCardCameraScanner title="Scan Digital ID" instruction="Hold the reader's Digital ID inside the frame." onScan={processScan} onClose={stopCamera} onError={setError} error={error} />}
   </div>, document.body);
 }

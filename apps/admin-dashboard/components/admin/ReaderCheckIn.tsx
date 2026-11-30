@@ -2,9 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { IScannerControls } from "@zxing/browser";
-import { AlertCircle, ArrowLeftRight, Camera, CheckCircle2, LogIn, LogOut, LoaderCircle, Nfc, QrCode, ShieldCheck, X } from "lucide-react";
+import { AlertCircle, ArrowLeftRight, CheckCircle2, LogIn, LogOut, LoaderCircle, Nfc, QrCode, ShieldCheck, X } from "lucide-react";
 import { AnimatedIcon } from "./AnimatedIcon";
+import { ReaderCardCameraScanner } from "./ReaderCardCameraScanner";
 import { database, errorMessage } from "../../lib/supabase";
 import { normalizePhysicalCardUid, subscribeToCardScanner } from "../../lib/card-scanner";
 import { identifyReaderCard } from "../../lib/reader-card-identity";
@@ -22,8 +22,6 @@ export function ReaderCheckIn() {
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [scanResult, setScanResult] = useState<StationScanResult | null>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const closeCameraRef = useRef<HTMLButtonElement>(null);
   const closeResultRef = useRef<HTMLButtonElement>(null);
   const scanning = useRef(false);
   const closeResult = useCallback(() => { setScanResult(null); setError(""); setStatus("Ready for the next card"); }, []);
@@ -80,52 +78,6 @@ export function ReaderCheckIn() {
     };
   }, [scanResult, closeResult]);
 
-  useEffect(() => {
-    if (!cameraOpen) return;
-    const previousFocus = document.activeElement as HTMLElement | null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    closeCameraRef.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setCameraOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      document.body.style.overflow = previousOverflow;
-      previousFocus?.focus();
-    };
-  }, [cameraOpen]);
-
-  useEffect(() => {
-    if (!cameraOpen) return;
-    let disposed = false;
-    let controls: IScannerControls | null = null;
-    const start = async () => {
-      try {
-        if (!navigator.mediaDevices?.getUserMedia) throw new Error("Camera scanning is unavailable on this device.");
-        const { BrowserMultiFormatReader } = await import("@zxing/browser");
-        const video = videoRef.current;
-        if (!video) return;
-        const reader = new BrowserMultiFormatReader(undefined, { delayBetweenScanAttempts: 200, delayBetweenScanSuccess: 750 });
-        controls = await reader.decodeFromConstraints(
-          { video: { facingMode: { ideal: "environment" } }, audio: false }, video,
-          result => {
-            if (disposed || !result || scanning.current) return;
-            controls?.stop();
-            setCameraOpen(false);
-            void processScan(result.getText());
-          },
-        );
-        if (disposed) controls.stop();
-      } catch (cause) {
-        if (!disposed) { setCameraOpen(false); setError(errorMessage(cause)); }
-      }
-    };
-    void start();
-    return () => { disposed = true; controls?.stop(); if (videoRef.current) videoRef.current.srcObject = null; };
-  }, [cameraOpen, processScan]);
-
   return <section aria-labelledby="reader-checkin-label reader-checkin-heading" className="mb-6 overflow-hidden rounded-2xl border border-[#dfc9ad] bg-[#fffdf9] shadow-[0_18px_50px_rgba(84,56,34,.1)]">
     <div className="relative overflow-hidden bg-[#543822] px-5 py-5 text-white sm:px-7 sm:py-6">
       <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-24 h-64 w-64 rounded-full border border-[#f3d793]/15" />
@@ -180,15 +132,6 @@ export function ReaderCheckIn() {
         <footer className="flex justify-end border-t border-[#e4d2b9] bg-[#fcf5e9] p-4 sm:px-6"><button type="button" onClick={closeResult} className="min-h-11 rounded-xl bg-[#a83d12] px-6 text-sm font-bold text-white transition hover:bg-[#96360f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f9d219]">Done</button></footer>
       </section>
     </div>, document.body)}
-    {cameraOpen && createPortal(<div className="terminal-modal-backdrop fixed inset-0 z-[110] grid place-items-center bg-[#2d190c]/70 p-4 backdrop-blur-sm" onMouseDown={event => { if (event.target === event.currentTarget) setCameraOpen(false); }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="reader-checkin-camera-title" data-reader-checkin-camera className="terminal-modal-panel w-full max-w-[460px] rounded-2xl border border-[#c4800c] bg-[#fffaf1] p-3 shadow-[0_25px_75px_rgba(35,19,9,.4)] sm:p-4">
-        <div className="mb-3 flex items-center justify-between gap-3 px-1"><h3 id="reader-checkin-camera-title" className="flex items-center gap-2 font-serif text-lg font-semibold"><Camera size={17} className="text-[#a83d12]" />Scan library card</h3><button ref={closeCameraRef} type="button" onClick={() => setCameraOpen(false)} aria-label="Close camera" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[#d8c3ad] bg-white hover:bg-[#fff0dc]"><X size={17} /></button></div>
-        <div className="relative overflow-hidden rounded-xl border border-[#c4800c] bg-[#211811] p-3 sm:p-4">
-          <span className="relative z-10 inline-flex items-center gap-1.5 rounded-full border border-[#ae8463]/40 bg-[#543822]/85 px-2.5 py-1 text-[9px] font-bold uppercase tracking-[.12em] text-white"><Camera size={11} className="text-[#f9d219]" />Camera active</span>
-          <div className="relative mx-auto mt-3 aspect-[4/3] w-full max-w-[360px] overflow-hidden rounded-xl bg-[#1b1b1b]"><video ref={videoRef} muted playsInline aria-label="Card barcode camera preview" className="absolute inset-0 h-full w-full object-cover" /><div className="pointer-events-none absolute inset-[7%] rounded-xl border-2 border-white/90" /><div className="pointer-events-none absolute left-[12%] right-[12%] top-1/2 h-0.5 bg-[#f9d219] shadow-[0_0_12px_#f9d219]" /></div>
-          <p className="mt-3 text-center text-xs text-[#f8eddc]">Hold the card barcode or Digital ID inside the frame.</p>
-        </div>
-      </section>
-    </div>, document.body)}
+    {cameraOpen && <ReaderCardCameraScanner title="Scan library card" instruction="Hold the card barcode or Digital ID inside the frame." onScan={processScan} onClose={() => setCameraOpen(false)} onError={setError} error={error} />}
   </section>;
 }
