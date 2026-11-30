@@ -1,3 +1,5 @@
+import { recordCatalogCall } from './catalog-lookup-metrics.ts';
+
 const cache = new Map<string, { response: Response; expires: number }>();
 const pending = new Map<string, Promise<Response>>();
 const providers = new Map<string, { tail: Promise<void>; nextSlot: number; blockedUntil: number }>();
@@ -49,6 +51,7 @@ export async function catalogProviderFetch(url: string | URL, init: RequestInit 
       try {
         const timeout = AbortSignal.timeout(Math.min(timeoutMs, remaining));
         const signal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
+        recordCatalogCall(host);
         response = await fetch(address, { ...options, cache: "no-store", signal });
       } catch {
         if (options.signal?.aborted) throw options.signal.reason;

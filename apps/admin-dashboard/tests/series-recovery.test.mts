@@ -2,7 +2,7 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import {recoverSeriesMetadata} from '../app/api/catalog/lookup/series-recovery.ts';
 import {publisherAdapter,yenPressAdapter,parseYenEditionIndex} from '../app/api/catalog/lookup/publisher-provider.ts';
 import {emptyBookMetadata,toFormMetadata,mergeMetadata,googleAdapter} from '../app/api/catalog/lookup/metadata.ts';
-import {applyAiSuggestions,parseEnrichment} from '../app/api/catalog/lookup/ai-enrichment.ts';
+import {buildEnrichmentPlan,validateEvidenceSuggestions} from '../app/api/catalog/lookup/evidence-enrichment.ts';
 import {emptyBulkRow,recoverBatchSeries} from '../components/admin/book-batch.ts';
 
 test('verified queue metadata survives unrelated review warnings and stays within the adaptation', () => {
@@ -74,7 +74,14 @@ test('exact publisher display title and credits survive lower-confidence metadat
 test('unanimous same adaptation recovers shared fields without altering edition details',()=>{const target=form();const before={...target};const peers=[{isbn:'other',series_name:'Future Series',book_type:'Light Novel',author:'A Writer',original_title:'??',romanized_title:'Gensaku',description:'Different volume',cover_image_url:'other',volume_number:'2'},{isbn:'third',series_name:'Future Series',book_type:'Light Novel',author:'A Writer'}];recoverSeriesMetadata(target,peers);assert.equal(target.author,'A Writer');assert.equal(target.original_title,'??');for(const k of ['title','isbn','volume_number','cover_image_url','description'] as const)assert.equal(target[k],before[k]);});
 test('manga, spin-offs and conflicting creator records cannot fill a novel writer',()=>{const target=form();recoverSeriesMetadata(target,[{book_type:'Manga',series_name:'Future Series',author:'Artist'},{book_type:'Light Novel',series_name:'Future Series Returns',author:'Other'}]);assert.equal(target.author,'');const result=recoverSeriesMetadata(target,[{book_type:'Light Novel',series_name:'Future Series',author:'First'},{book_type:'Light Novel',series_name:'Future Series',author:'Second'}]);assert.equal(target.author,'');assert.ok(result.conflicts.includes('author'));});
 test('publisher exact edition separates contributor roles and rejects generic or other ISBN pages',()=>{const html='<h1 data-component="book-detail-meta-title">Future Series (Light Novel) Vol. 2</h1><span data-component="book-detail-meta-isbn">9781642751376</span><button data-isbn="9781642751390"></button><div data-component="book-detail-meta-author">Author <a>A Writer</a></div><div data-component="book-detail-meta-author">Illustrated by <a>An Artist</a></div>';const record=publisherAdapter(html,'9781642751376');assert.equal(record?.volume,'2');assert.equal(record?.bookType,'Light Novel');assert.deepEqual(record?.authors,['A Writer']);assert.deepEqual(record?.contributors,['An Artist (Illustrator)']);assert.equal(publisherAdapter(html,'9781642751390'),null);});
-test('AI cannot replace ISBN, volume or cover, and unsupported synopsis stays empty',()=>{const target=form();const suggestion=parseEnrichment({confidence:'high',display_volume:'99',display_author:'An Invented Author',description:'Invented events',book_type:'Manga',genres:'Mystery'});assert.ok(suggestion);applyAiSuggestions(target,suggestion,{titles:[target.title],authors:[],series:[target.series_name]});assert.equal(target.book_type,'Light Novel');assert.equal(target.volume_number,'1');assert.equal(target.cover_image_url,'https://example.test/one.jpg');assert.equal(target.description,'');});
+test('AI cannot replace ISBN, volume or cover, and unsupported synopsis stays empty', () => {
+  const target = form();
+  const { tasks } = buildEnrichmentPlan(target, []);
+  const forged = ['isbn', 'volume_number', 'cover_image_url', 'description'].map(field => ({
+    field, evidenceId: 'E1', value: 'fabricated', quote: 'fabricated',
+  }));
+  assert.deepEqual(validateEvidenceSuggestions(forged, tasks), []);
+});
 
 test('series credits never import foreign edition translators or assistants',async()=>{const {mergeMangaEnrichment}=await import('../app/api/catalog/lookup/metadata.ts');const edition=emptyBookMetadata('9781642751376');edition.bookType='Light Novel';edition.contributors=['An Artist (Illustrator)'];const source={...edition,contributors:['Another Spelling (Illustration)','A Translator (Translator (French))','An Assistant (Assistant)']};assert.deepEqual(mergeMangaEnrichment(edition,source).contributors,['An Artist (Illustrator)']);});
 

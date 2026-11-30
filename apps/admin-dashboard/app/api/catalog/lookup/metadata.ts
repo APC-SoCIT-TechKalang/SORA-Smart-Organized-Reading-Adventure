@@ -8,6 +8,10 @@ export type BookMetadata = {
   isbn13: string;
   title: string;
   officialEdition?: boolean;
+  ancillaryProduct?: boolean;
+  sourceUrl?: string;
+  /** Explicit, ISBN-scoped labels retained from the edition page. */
+  editionLabels?: Partial<Record<keyof FormMetadata, string[]>>;
   binding?: string;
   originalTitle: string;
   romanizedTitle: string;

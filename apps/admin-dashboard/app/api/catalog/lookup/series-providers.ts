@@ -1,6 +1,22 @@
 import {catalogProviderFetch} from '../../../../lib/catalog-provider-fetch.ts';
 import {type BookMetadata,aniListAdapter,jikanAdapter,titleMatches,sameAdaptation} from './metadata.ts';
 type SourceResult={metadata:BookMetadata|null;source:string;status:number;rejectedReason?:string};
+
+const nameKey = (value: string) => value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+export function creatorCorroborates(base: BookMetadata, candidate: BookMetadata) {
+  const credits = [...candidate.authors, ...candidate.contributors.filter(value => /\((?:story|story & art|original creator|author)\)$/i.test(value)).map(value => value.replace(/\s*\([^()]+\)$/, ''))];
+  return base.authors.some(author => credits.some(credit => nameKey(author) === nameKey(credit)));
+}
+function compatible(base: BookMetadata, candidate: BookMetadata) {
+  if (sameAdaptation(base, candidate)) return !base.authors.length || !candidate.authors.length || creatorCorroborates(base, candidate);
+  return ['', 'Other'].includes(base.bookType) && creatorCorroborates(base, candidate);
+}
+export function corroboratedAdaptation(base: BookMetadata, matches: SourceResult[]) {
+  if (!['', 'Other'].includes(base.bookType)) return base.bookType;
+  const verified = matches.filter(item => item.metadata && creatorCorroborates(base, item.metadata));
+  const types = new Set(verified.map(item => item.metadata!.bookType));
+  return new Set(verified.map(item => item.source)).size >= 2 && types.size === 1 ? [...types][0] : base.bookType;
+}
 export async function aniList(
   search: string,
   base: BookMetadata,
@@ -8,7 +24,7 @@ export async function aniList(
   const query = `query ($search: String!) {
     Page(page: 1, perPage: 5) {
       media(search: $search, type: MANGA, isAdult: false, sort: SEARCH_MATCH) {
-        title { english romaji native }
+        id title { english romaji native }
         synonyms
         format
         description(asHtml: false)
@@ -32,7 +48,8 @@ export async function aniList(
   const result = (await response.json()) as {
     data?: { Page?: { media?: Array<Record<string, unknown>> } };
   };
-  const media = result.data?.Page?.media?.find((item) => {
+  const matches = result.data?.Page?.media?.filter((item) => {
+    if (!['MANGA', 'NOVEL'].includes(String(item.format))) return false;
     const title =
       item.title && typeof item.title === "object"
         ? (item.title as Record<string, unknown>)
@@ -43,10 +60,13 @@ export async function aniList(
       title.native,
       ...(Array.isArray(item.synonyms) ? item.synonyms : []),
     ].map(String);
-    return titleMatches(search, candidates) && sameAdaptation(base, aniListAdapter(item, base));
-  });
+    return titleMatches(search, candidates) && compatible(base, aniListAdapter(item, base));
+  }) ?? [];
+  const media = matches.length === 1 ? matches[0] : undefined;
+  const metadata = media ? aniListAdapter(media, base) : null;
+  if (metadata && media?.id) metadata.sourceUrl = `https://anilist.co/manga/${media.id}`;
   return {
-    metadata: media ? aniListAdapter(media, base) : null,
+    metadata,
     source: "AniList", status: response.status,
     rejectedReason: media ? undefined : "Normalized title did not match",
   };
@@ -68,7 +88,8 @@ export async function jikan(
   const result = (await response.json()) as {
     data?: Array<Record<string, unknown>>;
   };
-  const manga = result.data?.find((item) => {
+  const matches = result.data?.filter((item) => {
+    if (!/^(?:manga|novel|light novel|one-shot)$/i.test(String(item.type))) return false;
     const titleObjects = Array.isArray(item.titles)
       ? (item.titles as Array<Record<string, unknown>>)
       : [];
@@ -78,12 +99,35 @@ export async function jikan(
       item.title_japanese,
       ...titleObjects.map((title) => title.title),
     ].map(String);
-    return titleMatches(search, candidates) && sameAdaptation(base, jikanAdapter(item, base));
-  });
+    return titleMatches(search, candidates) && compatible(base, jikanAdapter(item, base));
+  }) ?? [];
+  const manga = matches.length === 1 ? matches[0] : undefined;
+  const metadata = manga ? jikanAdapter(manga, base) : null;
+  if (metadata && manga?.mal_id) metadata.sourceUrl = `https://myanimelist.net/manga/${manga.mal_id}`;
   return {
-    metadata: manga ? jikanAdapter(manga, base) : null,
+    metadata,
     source: "Jikan", status: response.status,
     rejectedReason: manga ? undefined : "Normalized title did not match",
   };
+}
+
+export async function discoverSeries(base: BookMetadata, titles: string[]) {
+  const aliases: string[] = [];
+  for (const title of titles.map(value => value.trim()).filter(Boolean)) {
+    if (!titleMatches(title, aliases)) aliases.push(title);
+    if (aliases.length === 2) break;
+  }
+  const results = await Promise.all([aniList, jikan].map(async lookup => {
+    for (const title of aliases) {
+      try {
+        const result = await lookup(title, base);
+        if (result.metadata || result.status >= 429) return result;
+      } catch { return null; }
+    }
+    return null;
+  }));
+  const matches = results.filter((item): item is SourceResult => !!item?.metadata);
+  const bookType = corroboratedAdaptation(base, matches);
+  return { bookType, matches: matches.filter(item => item.metadata?.bookType === bookType) };
 }
 

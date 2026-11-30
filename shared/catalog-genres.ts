@@ -24,7 +24,7 @@ const genreAliases: Record<string, string[]> = {
   'humor': ['Comedy'],
   'humour': ['Comedy'],
 };
-const merchandising = /^(?:anime tie.in|media tie.in|movie tie.in|adaptations?|award winners?|paperback|digital)$/i;
+const merchandising = /^(?:(?:anime|media|movie|movie & tv) tie.ins?|adaptations?|award winners?|paperback|digital|manga & graphic novels|more (?:manga|graphic novels)[.…]*|pop culture|film & tv|license & brand publishing)$/i;
 
 export function normalizeGenreLabels(input: string | string[], limit = 10, excluded: string[] = []): string[] {
   const values = Array.isArray(input) ? input : [input];

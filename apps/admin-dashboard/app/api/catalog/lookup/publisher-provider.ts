@@ -13,11 +13,11 @@ const distributorGenres: Record<string, string[]> = {
 const storyGenres = /^(?:action|adventure|comedy|crime|drama|dystopian|fantasy|historical fiction|horror|mystery|romance|science fiction|slice[- ]of[- ]life|sports|supernatural|thriller|western)$/i;
 const ancillaryProduct = /\b(?:activity book|coloring book|card game|role.playing game|rulebook|character encyclopedia|art book)\b/i;
 
-function editionAgeRating(label: string): string {
+export function editionAgeRating(label: string): string {
   const rating = label.replace(/\s+/g, " ").trim();
   if (/^(?:(?:ages? )?16\+?|OT(?: \(Older Teen\))?|Older Teen(?: \(16\+\))?|Teen Plus|T\+)$/i.test(rating)) return "16";
   if (/^(?:(?:ages? )?13\+?|T(?: \(Teen\))?|Teen(?: \(13\+\))?)$/i.test(rating)) return "13";
-  if (/^(?:All Ages|Everyone|E(?: \(Everyone\))?)$/i.test(rating)) return "0";
+  if (/^(?:0|All Ages|Everyone|E(?: \(Everyone\))?)$/i.test(rating)) return "0";
   return "";
 }
 export function publisherAdapter(html:string,isbn:string):BookMetadata|null {
@@ -43,11 +43,18 @@ export function publisherAdapter(html:string,isbn:string):BookMetadata|null {
  const genres = categories.flatMap(label => distributorGenres[label.toLowerCase()] ?? (storyGenres.test(label) ? [label] : []));
  const record=googleAdapter({title:title.replace(/\s*\((?:light novel|manga)\)/gi,''),authors,series,description:meta('description'),categories: genres},isbn);
  record.title=title; record.officialEdition=true;
+ record.ancillaryProduct = ancillaryProduct.test(title);
  record.bookType=rawType||record.bookType;
  const component=(key:string)=>text(html.match(new RegExp('data-component="book-detail-meta-'+key+'"[^>]*>([\\s\\S]*?)<\\/[^>]+>','i'))?.[1]||'');
  record.publisher=component('division');record.publicationDate=component('onsale').replace(/^On sale\s*/i,'');
  record.imprint=component('imprint') || record.publisher;
- record.ageRating=editionAgeRating(component('age-rating') || component('content-rating') || meta('contentRating'));
+ const ratingLabels = [component('age-rating'), component('content-rating'), meta('contentRating')].filter(Boolean);
+ const ratings = new Set(ratingLabels.map(editionAgeRating));
+ record.ageRating = ratings.size === 1 ? [...ratings][0] : '';
+ record.editionLabels = { age_rating: ratingLabels };
+ record.originalTitle = component('original-title');
+ record.romanizedTitle = component('romanized-title');
+ record.alternativeTitles = [component('alternate-title'), component('alternative-title')].filter(Boolean);
  if(isNonphysicalEditionFormat(format))record.format='Digital';
  record.binding = /paperback/i.test(format) ? 'Paperback' : /hardcover|hardback/i.test(format) ? 'Hardcover' : undefined;
  record.contributors=normalizeContributorCredits(contributors);record.description=professionalSynopsis(meta('description'));
@@ -55,7 +62,15 @@ export function publisherAdapter(html:string,isbn:string):BookMetadata|null {
  return record;
 }
 export async function publisherEdition(isbn:string):Promise<BookMetadata|null>{
- try{const response=await catalogProviderFetch('https://www.penguinrandomhouseretail.com/book/?isbn='+encodeURIComponent(isbn));if(!response.ok)return null;const html=await response.text();return html.length<2000000?publisherAdapter(html,isbn):null;}catch{return null;}
+ const url = 'https://www.penguinrandomhouseretail.com/book/?isbn=' + encodeURIComponent(isbn);
+ try {
+   const response = await catalogProviderFetch(url);
+   if (!response.ok) return null;
+   const html = await response.text();
+   const record = html.length < 2000000 ? publisherAdapter(html, isbn) : null;
+   if (record) record.sourceUrl = url;
+   return record;
+ } catch { return null; }
 }
 
 export function yenPressAdapter(html:string,isbn:string):BookMetadata|null {
@@ -83,6 +98,10 @@ export function yenPressAdapter(html:string,isbn:string):BookMetadata|null {
  const detail = (label: string) => text(editionDetails.match(new RegExp(label + '<\\/span>\\s*<p[^>]*>([\\s\\S]*?)<\\/p>', 'i'))?.[1] ?? '');
  const rating = detail('Age Rating');
  book.ageRating = editionAgeRating(rating);
+ book.editionLabels = { age_rating: rating ? [rating] : [] };
+ book.originalTitle = detail('Original Title') || detail('Japanese Title');
+ book.romanizedTitle = detail('Romanized Title');
+ book.alternativeTitles = [detail('Alternative Title'), detail('Alternate Title')].filter(Boolean);
  book.publicationDate = detail('Release Date');
  book.imprint = detail('Imprint');
  const series = detail('Series');
@@ -161,7 +180,7 @@ export async function recoverPublisherEdition(isbn: string, base: BookMetadata, 
       const response = await catalogProviderFetch(url, { redirect: 'error' });
       if (!response.ok) continue;
       const record = yenPressAdapter(await response.text(), isbn);
-      if (record) return record;
+      if (record) { record.sourceUrl = url; return record; }
     } catch { /* Continue with the remaining publisher candidates. */ }
   }
   return null;
