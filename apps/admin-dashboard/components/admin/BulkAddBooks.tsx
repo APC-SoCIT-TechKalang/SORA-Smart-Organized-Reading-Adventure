@@ -264,7 +264,7 @@ function QueueCard({row,index,shelves,showError,expanded,toggle,edit,selected,se
       <button aria-label={`Edit ${row.title||"item"}`} onClick={toggle} className="rounded-xl p-2 text-[#87583a] hover:bg-[#f4e6d3]"><Pencil size={14}/></button>
       <button type="button" aria-label={`Remove ${row.title||row.isbn} from queue`} onClick={remove} className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-rose-700 hover:bg-rose-50"><Trash2 size={15}/></button>
     </div>
-    {row.archived && row.existingBookId && <ArchivedEditionNotice bookId={row.existingBookId} onRestored={()=>edit(index,"archived",false)} />}
+    {row.archived && row.existingBookId && <ArchivedEditionNotice title={row.title} author={row.author} cover={row.cover_image_url} isbn={row.isbn} bookId={row.existingBookId} onRestored={()=>edit(index,"archived",false)} />}
     {lookupError&&<div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-[#fff0e8] px-3 py-2 text-[11px] text-[#9a3515]"><span>{lookupError}</span><button type="button" onClick={retry} className="shrink-0 rounded-lg border border-[#cb8c68] px-2 py-1 font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#a83d12]">Retry</button></div>}
     {expanded&&<div className="mt-3 rounded-2xl border border-[#e5cda9] bg-[#fffdf8] p-4 shadow-sm">
       {row.reviewReasons?.length&&!row.reviewed?<div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#e8bd95] bg-[#fff3e8] p-3 text-xs"><span>Check {row.reviewReasons.join(", ")} against the printed book.</span><button type="button" onClick={confirmReview} className="rounded-lg bg-[#a83d12] px-3 py-2 font-bold text-white">Mark reviewed</button></div>:null}

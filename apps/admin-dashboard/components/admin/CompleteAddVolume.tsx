@@ -692,7 +692,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
             </div>
             {lookingUp && <LookupActivity />}
             {form.isbn && !validIsbn(completeIsbn(form.isbn)) && <p className="mt-2 text-[10px] font-semibold text-red-700">Invalid ISBN checksum.</p>}
-            {archived && existingBookId && <ArchivedEditionNotice bookId={existingBookId} onRestored={()=>setArchived(false)} />}
+            {archived && existingBookId && <ArchivedEditionNotice title={form.title} author={form.author} cover={form.cover_image_url} isbn={form.isbn} bookId={existingBookId} onRestored={()=>setArchived(false)} />}
             {lookupMessage && !lookupSource && (
               <p
                 role="alert"
