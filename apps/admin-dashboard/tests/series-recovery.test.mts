@@ -26,6 +26,7 @@ test('verified queue metadata survives unrelated review warnings and stays withi
   assert.equal(manga.contributors, 'B Artist');
   assert.equal(manga.volume_number, '2');
   assert.deepEqual(manga.reviewReasons, []);
+  assert.equal(manga.metadataValidated, true);
   assert.equal(novel.original_title, '');
 });
 

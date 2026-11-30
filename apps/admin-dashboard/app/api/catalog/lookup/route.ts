@@ -2,7 +2,7 @@ import { discoverSeries } from './series-providers';
 import { fetchYenEditionPaths, recoverPublisherEdition } from './publisher-provider';
 import { recoverSeriesMetadata, sharedSeriesFields, type SeriesEvidence } from './series-recovery';
 import { applyEvidenceSuggestions, buildEnrichmentPlan, synopsisNeedsTranslation, type EvidenceRecord } from './evidence-enrichment';
-import { enrichFromEvidence } from './evidence-provider';
+import { enrichFromEvidence, type EnrichmentDiagnostics } from './evidence-provider';
 import { NextRequest, NextResponse } from "next/server";
 import { unstable_cache } from "next/cache";
 import { catalogProviderFetch } from "../../../../lib/catalog-provider-fetch";
@@ -603,12 +603,15 @@ async function lookup(request: NextRequest) {
     let aiFields: Array<keyof FormMetadata> = [];
     let aiReview: Array<keyof FormMetadata> = [];
     let aiUnavailable = false;
+    const enrichment: EnrichmentDiagnostics = { status: 'not_requested', invoked: false };
+    const appliedEvidence: Array<{ field: string; source: string; url?: string; review: boolean }> = [];
     if (body.useAi !== false && tasks.length) {
-      const suggestions = await enrichFromEvidence(tasks, body.forceAi).catch(() => null);
+      const suggestions = await enrichFromEvidence(tasks, body.forceAi, enrichment).catch(() => null);
       if (suggestions) {
         const applied = applyEvidenceSuggestions(metadata, suggestions);
         aiFields = [...new Set(applied.map(item => item.field))];
         aiReview = [...new Set(applied.filter(item => item.review).map(item => item.field))];
+        appliedEvidence.push(...applied.map(item => ({ field: item.field, source: item.evidence.source, url: item.evidence.url, review: item.review })));
         for (const item of applied) fieldSources[item.field] = item.review ? item.evidence.source + " (AI suggestion)" : item.evidence.source;
       } else aiUnavailable = true;
     }
@@ -709,6 +712,7 @@ async function lookup(request: NextRequest) {
       existingBookId,
       warnings,
       metadata, seriesEvidence,
+      enrichment: { ...enrichment, requestedFields: tasks.map(task => task.field), appliedFields: aiFields, reviewFields: aiReview, appliedEvidence },
       sources: [...new Set(sources)], fieldSources, aiFields,
       reviewFields: [...new Set(reviewFields)], usable: Boolean(metadata.title && metadata.author),
       coverCandidates,

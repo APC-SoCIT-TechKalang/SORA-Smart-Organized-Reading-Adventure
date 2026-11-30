@@ -83,14 +83,14 @@ export function buildEnrichmentPlan(metadata: FormMetadata, records: EvidenceRec
     const suspicious = (field === 'title' || field === 'author' || field === 'series_name') && (hasJapaneseCharacters(current) || isMetadataIdentifier(current));
     const missing = !current || field === 'book_type' && current === 'Other';
     const refine = field === 'description' && synopsisNeedsRefinement(current);
-    if (!missing && !suspicious && !refine && !(options.recheck && field === 'description')) continue;
+    if (!missing && !suspicious && !refine && !(options.recheck && (field === 'description' || classification.has(field)))) continue;
     let candidates = field === 'age_rating' ? ratings : evidence(field);
     if (field === 'description') {
       const currentSource = candidates.find(item => key(professionalSynopsis(item.excerpt)) === key(professionalSynopsis(current.trim().slice(0, 2600))));
       if (current) candidates = currentSource ? [currentSource] : [];
       else if (candidates.some(item => item.scope === 'edition')) candidates = candidates.filter(item => item.scope === 'edition');
     }
-    if (classification.has(field)) candidates = [...candidates, ...evidence('description', true).filter(item => field === 'themes' || Object.values(storySignals).some(pattern => pattern.test(item.excerpt)))];
+    if (classification.has(field)) candidates = [...candidates, ...evidence('description', true)];
     // When exact facts disagree, don't ask the model to choose which edition
     // claim is correct. Multi-value fields and source text use separate rules.
     if (!multi.has(field) && field !== 'description' && field !== 'age_rating') {

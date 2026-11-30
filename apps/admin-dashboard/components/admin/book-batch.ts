@@ -227,6 +227,8 @@ export function recoverBatchSeries(rows:BulkBookRow[]):BulkBookRow[]{
       genre: metadata.genres, tags: metadata.themes, demographic: metadata.demographic,
       reviewReasons: row.reviewReasons?.filter(reason => !(reason === "genres" && !row.genre && metadata.genres)
         && !(reason === "author" && !row.author && metadata.author)),
+      metadataValidated: !(row.reviewReasons ?? []).some(reason =>
+        !(reason === "genres" && !row.genre && metadata.genres) && !(reason === "author" && !row.author && metadata.author)),
     };
   });
 }

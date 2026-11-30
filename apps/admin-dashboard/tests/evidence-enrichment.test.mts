@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyEvidenceSuggestions, buildEnrichmentPlan, validateEvidenceSuggestions, type EvidenceRecord } from '../app/api/catalog/lookup/evidence-enrichment.ts';
-import { enrichFromEvidence } from '../app/api/catalog/lookup/evidence-provider.ts';
+import { enrichFromEvidence, type EnrichmentDiagnostics } from '../app/api/catalog/lookup/evidence-provider.ts';
 import { emptyBookMetadata, toFormMetadata } from '../app/api/catalog/lookup/metadata.ts';
 import { corroboratedAdaptation } from '../app/api/catalog/lookup/series-providers.ts';
 
@@ -91,10 +91,15 @@ test('identical in-flight requests share one model attempt and exceptions use th
       const text = JSON.stringify({ suggestions: [{ field: 'alternative_titles', value: alias.excerpt, quote: alias.excerpt, evidenceId: alias.id }] });
       return Response.json({ candidates: [{ content: { parts: [{ text }] } }] });
     };
-    const results = await Promise.all([enrichFromEvidence(tasks), enrichFromEvidence(tasks)]);
+    const diagnostics: EnrichmentDiagnostics = { status: 'not_requested', invoked: false };
+    const results = await Promise.all([enrichFromEvidence(tasks, false, diagnostics), enrichFromEvidence(tasks)]);
     assert.deepEqual(calls, ['openrouter.ai', 'generativelanguage.googleapis.com']);
     assert.equal(results[0]?.[0].value, 'Shared Alias');
     assert.deepEqual(results[0], results[1]);
+    assert.equal(diagnostics.invoked, true);
+    assert.equal(diagnostics.provider, 'Gemini');
+    assert.equal(diagnostics.status, 'completed');
+    assert.equal(diagnostics.accepted, 1);
   } finally { globalThis.fetch = oldFetch; process.env = previous; }
 });
 

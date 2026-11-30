@@ -117,7 +117,7 @@ export async function discoverSeries(base: BookMetadata, titles: string[]) {
     if (!titleMatches(title, aliases)) aliases.push(title);
     if (aliases.length === 2) break;
   }
-  const results = await Promise.all([aniList, jikan].map(async lookup => {
+  const find = async (lookup: typeof aniList) => {
     for (const title of aliases) {
       try {
         const result = await lookup(title, base);
@@ -125,7 +125,14 @@ export async function discoverSeries(base: BookMetadata, titles: string[]) {
       } catch { return null; }
     }
     return null;
-  }));
+  };
+  // Unknown material needs independent corroboration. Avoid spending both
+  // provider quotas when the first source has no compatible creator match.
+  const unknown = ['', 'Other'].includes(base.bookType);
+  const first = unknown ? await find(jikan) : null;
+  const results = unknown
+    ? first?.metadata ? [first, await find(aniList)] : []
+    : await Promise.all([find(aniList), find(jikan)]);
   const matches = results.filter((item): item is SourceResult => !!item?.metadata);
   const bookType = corroboratedAdaptation(base, matches);
   return { bookType, matches: matches.filter(item => item.metadata?.bookType === bookType) };
