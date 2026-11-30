@@ -1,0 +1,9 @@
+# Book archival release
+
+Apply `supabase/replacement/041_book_archival.sql`, then `042_bulk_edit_series.sql` in Supabase SQL Editor as the project administrator. Neither script archives books or changes copy identifiers. Do not execute the older catalog correction script. Migration 041 adds one nullable column, an index, an authorized archive RPC, and a checkout trigger. It must be applied before releasing the Reader code, which selects `archived_at`.
+
+In Admin Book Management, open **Archive and restore books**. Choose Active books, search if needed, Select all matching or choose individual rows, then Archive selected and confirm. Return any copies held by readers first. An invalid selection fails atomically. Use Archived books and Restore to reverse the operation. Existing catalog Add, Bulk Add, Edit and Bulk Edit controls remain available. The archive panel also supports Bulk Edit for up to 100 selected books.
+
+Bulk Edit changes only checked fields. Series name can be shared across volumes without changing volume numbers or ISBNs. Unchecked fields retain their values. Archived books retain copies and history; no inventory rows are deleted. Do not reassign existing copy IDs or reuse their barcodes for new books: register a new edition/copy and retain the old identity for historical records. Physical RFID reuse requires a separate validated deactivation/reassignment process and is not performed by archival.
+
+Before production: run migrations in a staging database and verify librarian authorization, denied Reader calls, active-copy rejection, restore, and simultaneous borrow/archive behavior. No local PostgreSQL test instance is configured in this workspace, so SQL runtime verification remains required. The latest main integration has conflicts in five catalog/BON files and must be resolved before production release. No production books have been archived.

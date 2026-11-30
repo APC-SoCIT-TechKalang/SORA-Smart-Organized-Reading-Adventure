@@ -3,6 +3,14 @@ begin;
 alter table sora_v2.books add column if not exists archived_at timestamptz;
 create index if not exists books_active_catalog on sora_v2.books(book_id) where archived_at is null;
 
+create or replace function sora_v2.public_catalog_availability(book_ids integer[])
+returns table(book_id integer, available_count bigint)
+language sql stable security definer set search_path = '' as $$
+  select b.book_id, count(c.copy_id) filter (where c.copy_status='In-Shelf' and b.archived_at is null)
+  from sora_v2.books b left join sora_v2.book_copies c on c.book_id=b.book_id
+  where b.book_id=any(book_ids) group by b.book_id;
+$$;
+
 create or replace function sora_v2.admin_set_book_archived(p_book_ids integer[], p_archived boolean)
 returns integer language plpgsql security definer set search_path = '' as $$
 declare affected integer;
