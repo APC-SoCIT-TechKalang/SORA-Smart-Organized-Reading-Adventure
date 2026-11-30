@@ -24,6 +24,8 @@ import { AgeRatingSelect } from "./AgeRatingSelect";
 import { ArchivedEditionNotice } from "./ArchivedEditionNotice";
 import { CoverFinder } from "./CoverFinder";
 import { SeriesSelector } from "./SeriesSelector";
+import { BookConditionSelect } from "./BookConditionSelect";
+import { registrationDate } from "../../lib/book-registration-defaults";
 import { LookupActivity } from "./LookupActivity";
 
 type Props = {
@@ -57,7 +59,7 @@ const initial = {
   barcode: "",
   shelf: "",
   condition_notes: "",
-  acquisition_date: new Date().toISOString().slice(0, 10),
+  acquisition_date: registrationDate(),
 };
 type FormKey = keyof typeof initial;
 type LookupResponse = {
@@ -85,7 +87,7 @@ type TitleCandidate = {
 };
 
 export function CompleteAddVolume({ data, close, run }: Props) {
-  const [form, setForm] = useState(initial);
+  const [form, setForm] = useState(() => ({ ...initial, acquisition_date: registrationDate() }));
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
   const [showErrors, setShowErrors] = useState(false);
@@ -306,7 +308,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
   const resetLookup = () => {
     updateIsbn("");
     manuallyEdited.current.clear();
-    setForm(initial);
+    setForm({ ...initial, acquisition_date: registrationDate() });
     setCoverFile(null);
   };
 
@@ -1032,16 +1034,8 @@ export function CompleteAddVolume({ data, close, run }: Props) {
               </label>
             </div>
             <label className={`${label} mt-4`}>
-              Condition notes
-              <input
-                value={form.condition_notes}
-                onChange={(event) =>
-                  update("condition_notes", event.target.value)
-                }
-                disabled={!usesReplacementSchema && !form.barcode.trim()}
-                placeholder="e.g. New, minor shelf wear"
-                className={input}
-              />
+              Condition
+              <BookConditionSelect value={form.condition_notes} onChange={value => update("condition_notes", value)} className={input} />
             </label>
           </section>
           <footer className="sticky bottom-0 flex items-center border-t border-[#e7d7c5] bg-[#fffdf9]/95 px-7 py-5 backdrop-blur">

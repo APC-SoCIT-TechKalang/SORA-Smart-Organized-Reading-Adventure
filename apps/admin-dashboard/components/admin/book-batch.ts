@@ -130,6 +130,10 @@ export function bulkRowError(row: BulkBookRow) {
   return "";
 }
 
+export function markAllBooksReviewed(rows: BulkBookRow[]): BulkBookRow[] {
+  return rows.map(row => row.archived ? row : { ...row, reviewed: true });
+}
+
 export function normalizeBookIsbn(input: string) {
   const value = input.toUpperCase().replace(/[\s-]/g, "");
   if (!/^\d{9}[\dX]$/.test(value) || !validBookIsbn(value)) return value;
