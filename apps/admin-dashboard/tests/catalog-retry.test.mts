@@ -53,6 +53,10 @@ test('removal or unmount during cooldown cancels without another lookup', async 
     now: () => clock, active: () => active, sleep: async ms => { clock += ms; active = false; },
   }), { name: 'AbortError' });
   assert.equal(calls, 1);
+  await assert.rejects(retryCatalogLookup(async () => { calls++; return new Response('must not request a removed pending row'); }, {
+    active: () => false,
+  }), { name: 'AbortError' });
+  assert.equal(calls, 1);
 });
 
 test('authentication errors and genuine no-match responses are not cooldown retries', async () => {

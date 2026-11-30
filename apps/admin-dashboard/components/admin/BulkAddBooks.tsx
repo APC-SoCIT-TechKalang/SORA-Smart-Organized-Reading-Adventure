@@ -65,6 +65,7 @@ export function BulkAddBooks({ data, close, run }:Props) {
   const lookupIds = useRef(new Map<string,string>());
   const queueVersion = useRef(0);
   const lookupMounted = useRef(true);
+  const cancelledLookups = useRef(new Set<string>());
   const shelves = data.shelves.map(item=>shelfName(item.name));
   const copies = rows.reduce((sum,row)=>sum+row.quantity,0);
   const invalidCount = rows.filter(row=>!pendingIsbns.includes(normalizeBookIsbn(row.isbn))&&bulkRowError(row)).length;
@@ -137,13 +138,13 @@ export function BulkAddBooks({ data, close, run }:Props) {
     })));
   };
 
-  const loadText=async(text:string)=>{setError("");setBusy(true);const version=++queueVersion.current;try{await checkCatalog(parseBookBatch(text).map(row=>({...row,queueId:crypto.randomUUID()})),version);setVisibleCount(100);setSelectedIds([]);requestIds.current=[];importedLookups.current.clear();autoImportPaused.current=false;setLookupFailures({});}catch(cause){setError(cause instanceof Error?cause.message:"Could not read the import.");}finally{setBusy(false);}};
+  const loadText=async(text:string)=>{cancelledLookups.current.clear();setError("");setBusy(true);const version=++queueVersion.current;try{await checkCatalog(parseBookBatch(text).map(row=>({...row,queueId:crypto.randomUUID()})),version);setVisibleCount(100);setSelectedIds([]);requestIds.current=[];importedLookups.current.clear();autoImportPaused.current=false;setLookupFailures({});}catch(cause){setError(cause instanceof Error?cause.message:"Could not read the import.");}finally{setBusy(false);}};
 
   const fetchIsbn=async(isbn:string,quantity=1,recheck=false):Promise<BulkBookRow>=>{
     const requestId=lookupIds.current.get(isbn)||crypto.randomUUID();
     lookupIds.current.set(isbn,requestId);
     const response=await retryCatalogLookup(()=>staffLookup({isbn,useAi:true,seriesBatch:true,forceAi:recheck}),{
-      active:()=>lookupMounted.current&&lookupIds.current.get(isbn)===requestId,
+      active:()=>lookupMounted.current&&!cancelledLookups.current.has(isbn)&&lookupIds.current.get(isbn)===requestId,
       onCooldown:setCooldownSeconds,
     });
     const result=await response.json() as LookupResponse;
@@ -170,7 +171,7 @@ export function BulkAddBooks({ data, close, run }:Props) {
     }
     const existing=new Set(rows.map(row=>normalizeBookIsbn(row.isbn)));
     const newIsbns=[...counts.keys()].filter(isbn=>!existing.has(isbn));
-    const batchIds=new Map(newIsbns.map(isbn=>{const id=crypto.randomUUID();lookupIds.current.set(isbn,id);return [isbn,id] as const;}));
+    const batchIds=new Map(newIsbns.map(isbn=>{cancelledLookups.current.delete(isbn);const id=crypto.randomUUID();lookupIds.current.set(isbn,id);return [isbn,id] as const;}));
     requestIds.current=[];setNotice("");
     setRows(current=>{const updated=new Set<string>();return current.map(row=>{const isbn=normalizeBookIsbn(row.isbn);if(updated.has(isbn))return row;updated.add(isbn);return {...row,quantity:row.quantity+(counts.get(isbn)||0)};});});
     setScan("");
@@ -279,8 +280,8 @@ export function BulkAddBooks({ data, close, run }:Props) {
   const removeQueued=(target:{ids:string[];pending:string[]})=>{
     if(progress)throw new Error("Wait for registration to finish before changing the queue.");
     const removed=new Set(target.ids);
-    for(const row of rows.filter(item=>item.queueId&&removed.has(item.queueId))){if(!rows.some(item=>item.queueId&&!removed.has(item.queueId)&&normalizeBookIsbn(item.isbn)===normalizeBookIsbn(row.isbn)))lookupIds.current.delete(normalizeBookIsbn(row.isbn));}
-    for(const isbn of target.pending)lookupIds.current.delete(isbn);
+    for(const row of rows.filter(item=>item.queueId&&removed.has(item.queueId))){if(!rows.some(item=>item.queueId&&!removed.has(item.queueId)&&normalizeBookIsbn(item.isbn)===normalizeBookIsbn(row.isbn))){lookupIds.current.delete(normalizeBookIsbn(row.isbn));cancelledLookups.current.add(normalizeBookIsbn(row.isbn));}}
+    for(const isbn of target.pending){lookupIds.current.delete(isbn);cancelledLookups.current.add(isbn);}
     if(target.ids.length===rows.length&&target.pending.length===pendingIsbns.length)queueVersion.current++;
     setRows(current=>removeQueuedRows(current,removed));
     setPendingIsbns(current=>current.filter(isbn=>!target.pending.includes(isbn)));
