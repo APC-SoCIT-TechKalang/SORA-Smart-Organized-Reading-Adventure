@@ -51,3 +51,14 @@ test("shows the full edition title for a one-volume group", () => {
   ]);
   assert.equal(group.title, "Blue Lock, Volume 1");
 });
+
+test('a legacy production-credit edition joins matching verified series without changing its metadata', () => {
+  const restored=book(1,'Sample, Volume 1',{author:'Person One (Translator), Person Two (Letterer)',volume_number:1});
+  const before=JSON.stringify(restored);
+  const groups=groupCatalogue([restored,...Array.from({length:4},(_,i)=>book(i+2,`Sample, Volume ${i+2}`,{author:'Story Creator',series_name:'Sample',volume_number:i+2}))]);
+  assert.equal(groups.length,1);
+  assert.equal(groups[0].title,'Sample');
+  assert.deepEqual(groups[0].volumes.map(item=>item.book_id),[1,2,3,4,5]);
+  assert.equal(JSON.stringify(restored),before);
+  assert.equal(groupCatalogue([restored,book(2,'Sample, Volume 2',{author:'Other Creator'})]).length,2);
+});

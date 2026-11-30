@@ -116,3 +116,17 @@ test('browse retains a title when its last copy leaves the shelf', () => {
   assert.equal(groupCatalog([{ ...original, copies: 0 }]).length, 1);
   assert.equal(groupCatalog([{ ...original, copies: 1 }]).length, 1);
 });
+
+test('restored numbered editions with only labelled production credits join a verified series', () => {
+  const first={...book('1','Sample, Volume 1',1),author:'Person One (Translator), Person Two (Letterer)',copies:2,archivedAt:'2026-11-30'};
+  const rest=Array.from({length:4},(_,i)=>({...book(String(i+2),`Sample, Volume ${i+2}`,i+2,'Sample'),author:'Story Creator'}));
+  assert.equal(groupCatalog([first,...rest])[0].distinctVolumes,4);
+  const [series]=groupCatalog([{...first,archivedAt:null},...rest]);
+  assert.equal(series.distinctVolumes,5);
+  assert.equal(series.copies,6);
+  assert.equal(series.author,'Story Creator');
+  assert.deepEqual(series.volumes.map(item=>item.id),['1','2','3','4','5']);
+  const unrelated={...first,id:'other',author:'Other Story Creator',archivedAt:null};
+  const adaptation={...first,id:'novel',bookType:'Light Novel',archivedAt:null};
+  assert.equal(groupCatalog([{...first,archivedAt:null},...rest,unrelated,adaptation]).length,3);
+});

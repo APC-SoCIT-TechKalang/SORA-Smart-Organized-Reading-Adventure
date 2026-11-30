@@ -1,5 +1,7 @@
 ﻿import type { Volume } from '../types/library';
 
+import { matchesVerifiedCreator } from '../../../../shared/catalog-creators.ts';
+
 export interface CatalogSeries {
   id: string; title: string; volumes: Volume[]; cover: Volume;
   author: string; genre: string; copies: number; rating: number; distinctVolumes: number;
@@ -39,8 +41,8 @@ export function groupCatalog(volumes: Volume[], mode: 'series' | 'books' = 'seri
     const found = candidate(volume);
     if (!found) continue;
     const known = explicit.get(found.base);
-    // A title-derived series can join a verified one only when a creator matches.
-    const verified = found.explicit || !!known?.some(item => normalize(item.author) === normalize(volume.author));
+    // Explicit production credits do not contradict a matching verified series.
+    const verified = found.explicit || !!known?.some(item => matchesVerifiedCreator(volume.author, item.author));
     const key = verified ? `verified:${found.base}` : `inferred:${found.base}|${normalize(volume.author)}`;
     identities.set(volume.id, key);
     buckets.set(key, [...(buckets.get(key) ?? []), volume]);

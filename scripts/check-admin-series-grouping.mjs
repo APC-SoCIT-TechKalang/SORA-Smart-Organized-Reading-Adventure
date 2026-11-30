@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { groupCatalog } from '../apps/bonbon-ui-user/src/lib/catalog-series.ts';
+import { catalogCreatorIdentity } from '../shared/catalog-creators.ts';
 const require = createRequire(import.meta.url);
 const { PGlite } = require(process.env.SORA_PGLITE_MODULE || '@electric-sql/pglite');
 const db = new PGlite();
@@ -39,5 +40,40 @@ try {
   assert.equal((await page()).rows.find(row=>row.copies===6).volumes,4);
   await db.exec(`update sora_v2.books set archived_at=null where book_id=5`);
   assert.equal((await page()).rows.find(row=>row.copies===7).volumes,5);
+  // Reproduce a restored legacy edition with no series assignment and only production credits.
+  const credits='Person One (Translator), Person Two (Letterer)';
+  await db.query(`insert into sora_v2.authors values(4,$1,'')`,[credits]);
+  await db.exec(`update sora_v2.books set series_name=null,author_id=4,isbn='original-isbn' where book_id=1;
+    create table sora_v2.sessions(session_id int primary key,copy_id int references sora_v2.book_copies);
+    create table sora_v2.session_activity_logs(log_id int primary key,book_id int references sora_v2.books,copy_id int references sora_v2.book_copies);
+    insert into sora_v2.sessions values(1,10);
+    insert into sora_v2.session_activity_logs values(1,1,10);`);
+  assert.equal((await page()).count,4,'045 alone separates the production-credit edition');
+  const snapshot=async()=>JSON.stringify(await Promise.all(['books','book_copies','sessions','session_activity_logs'].map(name=>db.query(`select * from sora_v2.${name} order by 1`))));
+  const before=await snapshot();
+  for(let i=0;i<2;i++)await db.exec(fs.readFileSync('supabase/replacement/046_restored_edition_series_grouping.sql','utf8'));
+  assert.equal(await snapshot(),before,'migration leaves catalog, physical identities and history intact');
+  const restoredReader=groupCatalog(volumes.map((item,index)=>index?item:{...item,seriesName:null,author:credits}))[0];
+  admin=await page();
+  assert.equal(admin.count,3);
+  let corrected=admin.rows.find(row=>row.copies===7);
+  assert.equal(corrected.title,'Example');
+  assert.equal(corrected.author,'Writer Name, Artist Name');
+  assert.equal(corrected.volumes,restoredReader.distinctVolumes);
+  assert.equal(corrected.copies,restoredReader.copies);
+  for(const author of [credits,'Story Creator, Person One (Translator)','Other Creator & Person One (Translator)','Other Creator and Person One (Translator)','Person One (Unknown Role)','',',']){
+    assert.equal((await db.query(`select sora_v2.catalog_creator_identity($1) as identity`,[author])).rows[0].identity,catalogCreatorIdentity(author));
+  }
+  await db.exec(`update sora_v2.books set archived_at=now() where book_id=1`);
+  assert.equal((await page()).rows.find(row=>row.title==='Example').copies,4);
+  await db.exec(`update sora_v2.books set archived_at=null where book_id=1`);
+  corrected=(await page()).rows.find(row=>row.title==='Example');
+  assert.equal(corrected.volumes,5);
+  assert.equal(corrected.copies,7);
+  assert.equal(await snapshot(),before);
+  await db.exec(`create or replace function sora_v2.is_librarian() returns boolean language sql as $$select false$$`);
+  assert.equal((await db.query('select * from sora_v2.admin_catalogue_members')).rows.length,0);
+  await assert.rejects(page,/Librarian access required/);
   console.log('PASS: Reader/Admin grouping parity, mixed creators, five volumes/seven copies, editions, adaptations, unrelated creators, archive/restore');
+  console.log('PASS: restored production credits, primary author display, repeatable migration, authorization, unchanged ISBN/copies/history');
 } finally { await db.close(); }
