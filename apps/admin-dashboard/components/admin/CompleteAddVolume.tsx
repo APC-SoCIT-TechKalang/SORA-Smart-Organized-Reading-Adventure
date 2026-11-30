@@ -847,6 +847,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
                     placeholder="Series name"
                     className={input}
                   />
+                  <span className="mt-1 text-[10px] font-normal normal-case tracking-normal text-[#856a55]">Use the same verified series name as existing volumes so readers find them together.</span>
                 </label>
                 <label className={label}>
                   Volume

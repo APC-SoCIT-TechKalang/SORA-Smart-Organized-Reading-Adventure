@@ -38,3 +38,26 @@ test('uses numbered titles when a volume number is absent from the record', () =
   assert.deepEqual(groups[0].volumes.map(item => item.id), ['2', '12']);
   assert.equal(matchesCatalogGroup(groups[0], 'Vol. 12'), true);
 });
+
+test('counts editions once as a volume while retaining their available copies', () => {
+  const groups = groupCatalog([
+    book('a', 'Fairy Tail, Volume 1', 1, 'Fairy Tail'),
+    { ...book('b', 'Fairy Tail, Volume 1', 1, 'Fairy Tail'), isbn: 'different-edition', copies: 2 },
+    book('c', 'Fairy Tail, Volume 2', 2, 'Fairy Tail'),
+  ]);
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].distinctVolumes, 2);
+  assert.equal(groups[0].copies, 4);
+  assert.deepEqual(groups[0].volumes.map(item => item.id), ['a', 'b', 'c']);
+});
+
+test('groups verified series punctuation variants and leaves unrelated creators separate', () => {
+  const groups = groupCatalog([
+    book('1', 'The Quest, Volume 1', 1, 'The Quest: Origins'),
+    book('2', 'The Quest, Volume 2', 2, 'The Quest - Origins'),
+    { ...book('3', 'The Quest, Volume 3', 3, 'The Quest: Origins'), author: 'Other Creator' },
+  ]);
+  assert.equal(groups.length, 2);
+  assert.equal(groups[0].distinctVolumes, 2);
+  assert.deepEqual(groups[0].volumes.map(item => item.id), ['1', '2']);
+});

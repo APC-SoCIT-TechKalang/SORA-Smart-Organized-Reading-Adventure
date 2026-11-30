@@ -9,17 +9,19 @@ export interface CatalogSeries {
   genre: string;
   copies: number;
   rating: number;
+  distinctVolumes: number;
 }
 
 const numberedTitle = /^(.+?)(?:,?\s+(?:vol(?:ume)?\.?\s*|#)\s*|\s+)(\d+)(?:\s*[:–—-].*)?$/i;
 const normalize = (value: string) => value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+const seriesKey = (value: string) => normalize(value).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 function candidate(volume: Volume) {
   const match = volume.title.match(numberedTitle);
   const name = volume.seriesName?.trim() || match?.[1].trim() || '';
   const number = volume.volume > 0 ? volume.volume : match ? Number(match[2]) : null;
   if (!name || (number === null && !volume.seriesName?.trim())) return null;
-  return { name, number, key: `${normalize(name)}|${normalize(volume.author)}|${normalize(volume.bookType ?? '')}` };
+  return { name, number, key: `${seriesKey(name)}|${normalize(volume.author)}|${normalize(volume.bookType ?? '')}` };
 }
 
 export function catalogVolumeNumber(volume: Volume): number | null {
@@ -39,10 +41,8 @@ export function groupCatalog(volumes: Volume[]): CatalogSeries[] {
   const validSeries = new Set<string>();
   for (const [key, members] of candidates) {
     const numbers = members.map(item => candidate(item)?.number).filter((number): number is number => number !== null && number !== undefined);
-    // Multiple records for one volume can be distinct editions. Until the UI
-    // presents edition variants explicitly, keep an ambiguous set separate
-    // instead of collapsing two Volume 1 records into one series card.
-    if (numbers.length === members.length && numbers.length > 1 && new Set(numbers).size === numbers.length) validSeries.add(key);
+    // Editions of a volume are distinct records but share one volume number.
+    if (new Set(numbers).size > 1) validSeries.add(key);
   }
   const groups = new Map<string, CatalogSeries>();
   for (const volume of volumes) {
@@ -57,6 +57,7 @@ export function groupCatalog(volumes: Volume[]): CatalogSeries[] {
     groups.set(id, {
       id, title: grouped && identity ? identity.name : volume.title, volumes: sorted, cover,
       author: cover.author, genre: cover.genre,
+      distinctVolumes: new Set(sorted.map(item => catalogVolumeNumber(item) ?? `unknown:${item.id}`)).size,
       copies: sorted.some(item => item.copies < 0) ? -1 : sorted.reduce((sum, item) => sum + item.copies, 0),
       rating: sorted.some(item => item.rating > 0)
         ? Number((sorted.reduce((sum, item) => sum + item.rating, 0) / sorted.filter(item => item.rating > 0).length).toFixed(1)) : 0,
@@ -70,7 +71,7 @@ export function matchesCatalogGroup(group: CatalogSeries, query: string): boolea
   if (!needle) return true;
   const fields = [group.title, group.author, group.genre,
     ...group.volumes.flatMap(volume => [volume.title, volume.author, volume.genre, volume.isbn ?? '',
-      volume.seriesName ?? '', volume.themes ?? '', volume.synopsis,
+      volume.seriesName ?? '', volume.originalTitle ?? '', volume.themes ?? '', volume.synopsis,
       `${group.title} volume ${catalogVolumeNumber(volume) ?? ''}`, `${group.title} vol ${catalogVolumeNumber(volume) ?? ''}`])];
   return fields.some(value => normalize(value).includes(needle));
 }
