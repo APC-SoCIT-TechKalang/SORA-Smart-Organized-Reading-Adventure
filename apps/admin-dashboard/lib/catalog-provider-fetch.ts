@@ -1,3 +1,5 @@
+import { recordCatalogCall } from './catalog-lookup-metrics.ts';
+
 const cache = new Map<string, { response: Response; expires: number }>();
 const pending = new Map<string, Promise<Response>>();
 const providers = new Map<string, { tail: Promise<void>; nextSlot: number; blockedUntil: number }>();
@@ -30,7 +32,8 @@ export async function catalogProviderFetch(url: string | URL, init: RequestInit 
   providers.set(host, provider);
   const request = provider.tail.then(async () => {
     const { next: _next, timeoutMs = 4_000, cacheResponse = true, ...options } = init;
-    const spacing = /jikan|anilist/.test(host) ? 1000 : host.includes("openlibrary") ? 500 : 200;
+    const spacing = /jikan|anilist/.test(host) ? 1000
+      : host === "openlibrary.org" ? (process.env.CATALOG_PROVIDER_CONTACT?.trim() ? 500 : 1000) : 200;
     const deadline = now + 12_000;
     for (let attempt = 0; ; attempt++) {
       const backoff = 250 * 2 ** attempt + Math.random() * 100;
@@ -48,6 +51,7 @@ export async function catalogProviderFetch(url: string | URL, init: RequestInit 
       try {
         const timeout = AbortSignal.timeout(Math.min(timeoutMs, remaining));
         const signal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
+        recordCatalogCall(host);
         response = await fetch(address, { ...options, cache: "no-store", signal });
       } catch {
         if (options.signal?.aborted) throw options.signal.reason;

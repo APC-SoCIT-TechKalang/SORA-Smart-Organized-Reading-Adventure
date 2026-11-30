@@ -9,6 +9,8 @@ import { decodeRegistrationDraft, encodeRegistrationDraft } from "../../lib/regi
 import { updateCatalogIdentity } from "../../lib/catalog-title";
 import { normalizeAgeRating } from "../../lib/age-rating";
 import type { Shelf } from "./dashboard-data";
+import { EnrichmentDiagnostics } from "./EnrichmentDiagnostics";
+import type { EnrichmentReport } from "../../lib/enrichment-diagnostic-report";
 import { AgeRatingSelect } from "./AgeRatingSelect";
 import { ArchivedEditionNotice } from "./ArchivedEditionNotice";
 import { CoverFinder, findEditionCovers } from "./CoverFinder";
@@ -23,13 +25,13 @@ import { markAllBooksReviewed, recoverBatchSeries, bookImportTemplate, bulkRowEr
 
 type Mode = "collection" | "new";
 type ExistingBook = { series_name?:string|null; volume_number?:number|null; book_id:number; isbn:string; title:string; book_genre:string|null; book_type:string; age_rating:number; coverimage_url:string|null; archived_at:string|null; authors:{author_firstname:string;author_lastname:string}|null };
-type LookupResponse = { seriesEvidence?: BulkBookRow["seriesEvidence"]; existingBookId?:number|null; error?:string; metadata?:Record<string,string>; coverCandidates?:string[]; reviewFields?:string[]; archived?:boolean };
+type LookupResponse = { diagnosticReport?: EnrichmentReport; seriesEvidence?: BulkBookRow["seriesEvidence"]; existingBookId?:number|null; error?:string; metadata?:Record<string,string>; coverCandidates?:string[]; reviewFields?:string[]; archived?:boolean };
 type Props = { data:{shelves:Shelf[]}; close:()=>void; run:(action:()=>PromiseLike<{error:unknown}>,success:string)=>Promise<boolean> };
 const field = "w-full rounded-xl border border-[#e5cda9] bg-[#fffdfa] px-3 py-2.5 text-sm text-[#54341f] outline-none placeholder:text-[#b39a86] focus:border-[#d28a2e] focus:ring-2 focus:ring-[#f4d58b]/50";
 const shelfName = (name:string) => name.match(/Shelf A\d+/i)?.[0] || name;
 
 function mergeImportedMetadata(row:BulkBookRow,found:BulkBookRow):BulkBookRow {
-  return {...row,title:found.title||row.title,author:found.author||row.author,original_title:found.original_title||row.original_title,romanized_title:found.romanized_title||row.romanized_title,alternative_titles:found.alternative_titles||row.alternative_titles,contributors:found.contributors||row.contributors,series_name:found.series_name||row.series_name,volume_number:found.volume_number||row.volume_number,publisher:found.publisher||row.publisher,publication_date:found.publication_date||row.publication_date,imprint:found.imprint||row.imprint,genre:found.genre||row.genre,tags:found.tags||row.tags,demographic:found.demographic||row.demographic,description:found.description||row.description,book_type:found.book_type||row.book_type,format:found.format||row.format,age_rating:found.age_rating||row.age_rating,cover_image_url:found.cover_image_url||row.cover_image_url,coverCandidates:found.coverCandidates||row.coverCandidates,existingBookId:found.existingBookId,reviewReasons:found.reviewReasons,archived:found.archived,reviewed:false,metadataValidated:found.metadataValidated,seriesEvidence:found.seriesEvidence};
+  return {...row,diagnosticReport:found.diagnosticReport,title:found.title||row.title,author:found.author||row.author,original_title:found.original_title||row.original_title,romanized_title:found.romanized_title||row.romanized_title,alternative_titles:found.alternative_titles||row.alternative_titles,contributors:found.contributors||row.contributors,series_name:found.series_name||row.series_name,volume_number:found.volume_number||row.volume_number,publisher:found.publisher||row.publisher,publication_date:found.publication_date||row.publication_date,imprint:found.imprint||row.imprint,genre:found.genre||row.genre,tags:found.tags||row.tags,demographic:found.demographic||row.demographic,description:found.description||row.description,book_type:found.book_type||row.book_type,format:found.format||row.format,age_rating:found.age_rating||row.age_rating,cover_image_url:found.cover_image_url||row.cover_image_url,coverCandidates:found.coverCandidates||row.coverCandidates,existingBookId:found.existingBookId,reviewReasons:found.reviewReasons,archived:found.archived,reviewed:false,metadataValidated:found.metadataValidated,seriesEvidence:found.seriesEvidence};
 }
 
 export function BulkAddBooks({ data, close, run }:Props) {
@@ -132,10 +134,10 @@ export function BulkAddBooks({ data, close, run }:Props) {
 
   const loadText=async(text:string)=>{setError("");setBusy(true);const version=++queueVersion.current;try{await checkCatalog(parseBookBatch(text).map(row=>({...row,queueId:crypto.randomUUID()})),version);setVisibleCount(100);setSelectedIds([]);requestIds.current=[];importedLookups.current.clear();autoImportPaused.current=false;setLookupFailures({});}catch(cause){setError(cause instanceof Error?cause.message:"Could not read the import.");}finally{setBusy(false);}};
 
-  const fetchIsbn=async(isbn:string,quantity=1):Promise<BulkBookRow>=>{
+  const fetchIsbn=async(isbn:string,quantity=1,recheck=false):Promise<BulkBookRow>=>{
     let response:Response;
     for(let attempt=0;;attempt++){
-      response=await staffLookup({isbn,useAi:true,seriesBatch:true});
+      response=await staffLookup({isbn,useAi:true,seriesBatch:true,forceAi:recheck});
       if(attempt>=1||![429,502,503,504].includes(response.status))break;
       await response.body?.cancel();
       await new Promise(resolve=>setTimeout(resolve,1000+Math.random()*500));
@@ -145,7 +147,7 @@ export function BulkAddBooks({ data, close, run }:Props) {
     if(!response.ok)throw new Error(result.error||"No metadata was found.");
     setAuthRequired(false);
     const meta=result.metadata||{};
-    return {...emptyBulkRow(),isbn,quantity,seriesEvidence:result.seriesEvidence,title:meta.title||"",author:meta.author||"",original_title:meta.original_title||"",romanized_title:meta.romanized_title||"",alternative_titles:meta.alternative_titles||"",contributors:meta.contributors||"",series_name:meta.series_name||"",volume_number:meta.volume_number||"",publisher:meta.publisher||"",publication_date:meta.publication_date||"",imprint:meta.imprint||"",genre:cleanBookGenres(meta.genres||meta.genre||"").join(", "),tags:meta.themes||"",demographic:meta.demographic||"",description:meta.description||"",format:meta.format === "Digital" ? "Digital" : meta.binding || meta.format || "Physical",book_type:meta.book_type||"",age_rating:normalizeAgeRating(meta.age_rating),shelf_location:shelves[0]||"",cover_image_url:result.coverCandidates?.[0]||meta.cover_image_url,coverCandidates:result.coverCandidates,existingBookId:result.existingBookId??undefined,archived:result.archived,reviewReasons:result.reviewFields||[],reviewed:false,metadataValidated:!(result.reviewFields||[]).length};
+    return {...emptyBulkRow(),isbn,quantity,diagnosticReport:result.diagnosticReport,seriesEvidence:result.seriesEvidence,title:meta.title||"",author:meta.author||"",original_title:meta.original_title||"",romanized_title:meta.romanized_title||"",alternative_titles:meta.alternative_titles||"",contributors:meta.contributors||"",series_name:meta.series_name||"",volume_number:meta.volume_number||"",publisher:meta.publisher||"",publication_date:meta.publication_date||"",imprint:meta.imprint||"",genre:cleanBookGenres(meta.genres||meta.genre||"").join(", "),tags:meta.themes||"",demographic:meta.demographic||"",description:meta.description||"",format:meta.format === "Digital" ? "Digital" : meta.binding || meta.format || "Physical",book_type:meta.book_type||"",age_rating:normalizeAgeRating(meta.age_rating),shelf_location:shelves[0]||"",cover_image_url:result.coverCandidates?.[0]||meta.cover_image_url,coverCandidates:result.coverCandidates,existingBookId:result.existingBookId??undefined,archived:result.archived,reviewReasons:result.reviewFields||[],reviewed:false,metadataValidated:!(result.reviewFields||[]).length};
   };
 
   const lookup=async()=>{
@@ -205,7 +207,7 @@ export function BulkAddBooks({ data, close, run }:Props) {
     requestIds.current=[];
     setBusy(true);setPendingIsbns([isbn]);setCompletedLookups(0);
     try{
-      const row=await fetchIsbn(isbn);
+      const row=await fetchIsbn(isbn,1,true);
       setRows(current=>recoverBatchSeries(current.map(item=>normalizeBookIsbn(item.isbn)===isbn?mergeImportedMetadata(item,row):item)));
       setLookupFailures(current=>{const next={...current};delete next[isbn];return next;});
     }catch(cause){handleAuthFailure(cause);setLookupFailures(current=>({...current,[isbn]:cause instanceof Error?cause.message:"Lookup failed"}));setRows(current=>current.map(item=>normalizeBookIsbn(item.isbn)===isbn?{...item,reviewReasons:[...new Set([...(item.reviewReasons||[]),"metadata lookup failed"])],reviewed:false,metadataValidated:false}:item));}
@@ -224,7 +226,7 @@ export function BulkAddBooks({ data, close, run }:Props) {
         while(!paused&&cursor<isbns.length){
           const isbn=isbns[cursor++];
           try{
-            const found=await fetchIsbn(isbn);
+            const found=await fetchIsbn(isbn,1,reprocess);
             setRows(current=>fillRepeatedBooks(current.map(row=>normalizeBookIsbn(row.isbn)===isbn?mergeImportedMetadata(row,found):row)));
             setLookupFailures(current=>{const next={...current};delete next[isbn];return next;});
           }catch(cause){if(handleAuthFailure(cause))paused=true;setLookupFailures(current=>({...current,[isbn]:cause instanceof Error?cause.message:"Lookup failed"}));setRows(current=>current.map(row=>normalizeBookIsbn(row.isbn)===isbn?{...row,reviewReasons:[...new Set([...(row.reviewReasons||[]),"metadata lookup failed"])],reviewed:false,metadataValidated:false}:row));}
@@ -329,6 +331,7 @@ function QueueCard({row,loading=false,index,shelves,showError,expanded,toggle,ed
       <button aria-label={`Edit ${row.title||"item"}`} onClick={toggle} className="rounded-xl p-2 text-[#87583a] hover:bg-[#f4e6d3]"><Pencil size={14}/></button>
       <button type="button" aria-label={`Remove ${row.title||row.isbn} from queue`} onClick={remove} className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-rose-700 hover:bg-rose-50"><Trash2 size={15}/></button>
     </div>
+    <EnrichmentDiagnostics value={row.diagnosticReport}/>
     {row.existingBookId && <ExistingEditionEditor bookId={row.existingBookId} onSaved={retry} />}
     {row.archived && row.existingBookId && <ArchivedEditionNotice title={row.title} author={row.author} cover={row.cover_image_url} isbn={row.isbn} bookId={row.existingBookId} onRestored={()=>edit(index,"archived",false)} />}
     {lookupError&&<div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-[#fff0e8] px-3 py-2 text-[11px] text-[#9a3515]"><span>{lookupError}</span><button type="button" onClick={retry} className="shrink-0 rounded-lg border border-[#cb8c68] px-2 py-1 font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#a83d12]">Retry</button></div>}

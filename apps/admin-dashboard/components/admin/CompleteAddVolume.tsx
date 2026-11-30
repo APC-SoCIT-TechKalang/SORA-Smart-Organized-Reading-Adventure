@@ -1,4 +1,7 @@
 "use client";
+import { EnrichmentDiagnostics } from "./EnrichmentDiagnostics";
+import type { EnrichmentReport } from "../../lib/enrichment-diagnostic-report";
+
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -65,6 +68,7 @@ const initial = {
 };
 type FormKey = keyof typeof initial;
 type LookupResponse = {
+  diagnosticReport?: EnrichmentReport;
   archived?: boolean;
   source: "catalog" | "isbn";
   existingBookId: number | null;
@@ -101,6 +105,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
   const [fileError, setFileError] = useState("");
   const [localPreview, setLocalPreview] = useState("");
   const [lookingUp, setLookingUp] = useState(false);
+  const [diagnosticReport, setDiagnosticReport] = useState<EnrichmentReport>();
   const [lookupMessage, setLookupMessage] = useState("");
   const [lookupWarnings, setLookupWarnings] = useState<string[]>([]);
   const [lookupSources, setLookupSources] = useState<string[]>([]);
@@ -177,6 +182,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
     setExistingBookId(null);
     setArchived(false);
     setLookupSource(null);
+    setDiagnosticReport(undefined);
     setLookupMessage("");
     setLookupWarnings([]);
     setLookupSources([]); setFieldSources({}); setAiFields([]); setReviewFields([]); setTitleSearchAvailable(false);
@@ -279,6 +285,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
       }
       setExistingBookId(result.existingBookId);
       setArchived(!!result.archived);
+      setDiagnosticReport(result.diagnosticReport);
       setLookupSource(result.source);
       setLookupWarnings([...(lookupNumber !== form.isbn ? [`Check the completed ISBN against the book: ${lookupNumber}.`] : []), ...(result.warnings || []).filter(warning => /conflict|omnibus/i.test(warning))]);
       setLookupSources(result.sources || []);
@@ -712,6 +719,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
                 {lookupMessage}
               </p>
             )}
+            <EnrichmentDiagnostics value={diagnosticReport}/>
             {lookupSource && (
               <div className="mt-3 rounded-xl border border-[#dfcfbe] bg-[#fffaf1] px-3.5 py-3 text-xs leading-5 text-[#795a42]" role="status">
                 <p className="font-semibold text-[#6f462c]">{lookupSource === "catalog" ? "Existing edition found" : "ISBN lookup complete"}</p>

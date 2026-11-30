@@ -5,6 +5,7 @@ import { genreNeedsReview, normalizeGenreLabels } from "../../../../shared/catal
 import { isNonphysicalEditionFormat } from "../../../../shared/catalog-format.ts";
 
 export type BulkBookRow = {
+  diagnosticReport?: import("../../lib/enrichment-diagnostic-report.ts").EnrichmentReport;
   seriesEvidence?: SeriesEvidence;
   queueId?: string;
   isbn: string;
@@ -227,6 +228,8 @@ export function recoverBatchSeries(rows:BulkBookRow[]):BulkBookRow[]{
       genre: metadata.genres, tags: metadata.themes, demographic: metadata.demographic,
       reviewReasons: row.reviewReasons?.filter(reason => !(reason === "genres" && !row.genre && metadata.genres)
         && !(reason === "author" && !row.author && metadata.author)),
+      metadataValidated: !(row.reviewReasons ?? []).some(reason =>
+        !(reason === "genres" && !row.genre && metadata.genres) && !(reason === "author" && !row.author && metadata.author)),
     };
   });
 }

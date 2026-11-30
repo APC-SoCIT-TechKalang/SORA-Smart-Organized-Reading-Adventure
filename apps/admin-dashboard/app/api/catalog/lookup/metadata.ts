@@ -8,6 +8,10 @@ export type BookMetadata = {
   isbn13: string;
   title: string;
   officialEdition?: boolean;
+  ancillaryProduct?: boolean;
+  sourceUrl?: string;
+  /** Explicit, ISBN-scoped labels retained from the edition page. */
+  editionLabels?: Partial<Record<keyof FormMetadata, string[]>>;
   binding?: string;
   originalTitle: string;
   romanizedTitle: string;
@@ -163,7 +167,7 @@ function editionParts(title: string, subtitle: string, info: RecordValue) {
   const evidence = [titleParts.volume, seriesParts?.volume ?? "", structuredVolume(info)].filter(Boolean);
   return {
     fullTitle,
-    series: titleParts.series || seriesParts?.series || "",
+    series: seriesParts?.series || seriesValues.find(Boolean) || titleParts.series || "",
     volume: new Set(evidence).size > 1 ? "" : evidence[0] ?? "",
     range: titleParts.collectedVolumeRange,
   };
