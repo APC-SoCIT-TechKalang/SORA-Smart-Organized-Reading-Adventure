@@ -1,6 +1,6 @@
 import { aniList, jikan } from './series-providers';
 import { fetchYenEditionPaths, recoverPublisherEdition } from './publisher-provider';
-import { recoverSeriesMetadata } from './series-recovery';
+import { recoverSeriesMetadata, sharedSeriesFields, type SeriesEvidence } from './series-recovery';
 import { openRouter, parseEnrichment, applyAiSuggestions, type GeminiEnrichment } from './ai-enrichment';
 import { NextRequest, NextResponse } from "next/server";
 import { unstable_cache } from "next/cache";
@@ -433,6 +433,7 @@ export async function POST(request: NextRequest) {
       query?: string;
       useAi?: boolean;
       forceAi?: boolean;
+      seriesBatch?: boolean;
     };
     const enteredIsbn = completeIsbn13(body.isbn ?? "");
     if (!validIsbn(enteredIsbn))
@@ -596,6 +597,7 @@ export async function POST(request: NextRequest) {
         base,
         ...enrichments.map((result) => result.metadata!),
       );
+      if (body.seriesBatch) normalized.contributors = base.contributors;
       if (normalized.authors.join(", ") !== base.authors.join(", ") && normalized.authors.length)
         fieldSources.author = enrichments.find(result => result.metadata?.authors.some(name => normalized.authors.includes(name)))?.source || "Matched manga source";
       const officialEnglishSeries = enrichments.map(result => result.metadata?.series ?? "").find(Boolean) ?? "";
@@ -606,7 +608,7 @@ export async function POST(request: NextRequest) {
       if (englishIdentity.usedEnglishFallback) fieldSources.title = "Matched manga series — verify edition title";
       sources.push(...enrichments.map((result) => result.source));
       for (const enrichment of enrichments) {
-        for (const key of ["original_title", "romanized_title", "series_name", "volume_number", "demographic", "themes", "genres", "contributors"] as Array<keyof FormMetadata>) {
+        for (const key of ["original_title", "romanized_title", "series_name", "demographic", "themes", "genres", ...(body.seriesBatch ? [] : ["contributors"])] as Array<keyof FormMetadata>) {
           if (!fieldSources[key]) fieldSources[key] = enrichment.source;
         }
       }
@@ -623,10 +625,10 @@ export async function POST(request: NextRequest) {
     if (initialIdentity.volumeConflict) fieldSources.volume_number = "";
     // An old catalog synopsis can block better provider text during merging.
     // Prefer a clean provider description before asking AI to rewrite it.
-    const providerSynopsis = [...found, ...mangaEnrichments]
+    const providerSynopsis = [...found, ...(body.seriesBatch ? [] : mangaEnrichments)]
       .map((result) => professionalSynopsis(result.metadata?.description))
       .find(Boolean);
-    metadata.description = providerSynopsis || professionalSynopsis(metadata.description);
+    metadata.description = providerSynopsis || professionalSynopsis(body.seriesBatch ? base.description : metadata.description);
     if(metadata.description && !found.some(item=>professionalSynopsis(item.metadata?.description))) fieldSources.description="Series overview; verify volume-specific details";
     let inheritedFrom = "";
     if (metadata.series_name && !replacementSchema) {
@@ -656,16 +658,12 @@ export async function POST(request: NextRequest) {
       if (template) {
         inheritedFrom = template.title;
         metadata.author ||= template.author || "";
-        metadata.contributors ||= template.contributors || "";
-        metadata.publisher ||= template.publisher || "";
-        metadata.imprint ||= template.imprint || "";
         metadata.book_type =
           metadata.book_type === "Other"
             ? template.book_type || metadata.book_type
             : metadata.book_type;
         metadata.demographic ||= template.demographic || "";
         metadata.themes ||= template.themes || "";
-        metadata.age_rating ||= template.age_rating || "";
         const localGenres = Array.isArray(template.book_genres)
           ? template.book_genres.map((item) => item.genre)
           : [];
@@ -681,13 +679,29 @@ export async function POST(request: NextRequest) {
     // publisher, edition date, cover, and volume identity.
     if (metadata.series_name && replacementSchema) {
       const { data: peers, error: templateError } = await replacementClient.from("books")
-        .select("title,isbn,series_name,original_title,romanized_title,themes,demographic,book_type,book_genre,authors(author_firstname,author_lastname)")
-        .eq("book_type", metadata.book_type).ilike("series_name", metadata.series_name).order("book_id").limit(20);
+        .select("title,isbn,series_name,original_title,romanized_title,alternative_titles,themes,demographic,book_type,book_genre,authors(author_firstname,author_lastname)")
+        .eq("book_type", metadata.book_type).ilike("series_name", metadata.series_name.replace(/[\\%_]/g, "\\$&")).is("archived_at", null).eq("needs_review", false).order("book_id").limit(20);
       if (templateError) throw templateError;
-      const templates = (peers ?? []).map(peer => {const creator=Array.isArray(peer.authors)?peer.authors[0]:peer.authors; return {...peer, genres:peer.book_genre||"", author:creator?`${creator.author_firstname ?? ""} ${creator.author_lastname ?? ""}`.trim():""};});
+      const templates = (peers ?? []).map(peer => {const creator=Array.isArray(peer.authors)?peer.authors[0]:peer.authors; return {...peer, alternative_titles:peer.alternative_titles?.join("; ") ?? "", genres:peer.book_genre||"", author:creator?`${creator.author_firstname ?? ""} ${creator.author_lastname ?? ""}`.trim():""};});
       const recovered = recoverSeriesMetadata(metadata, templates);
       if(recovered.applied.length) inheritedFrom = templates[0]?.title || "Verified series";
       for(const key of recovered.applied) fieldSources[key]="Library series consensus";
+    }
+
+    let seriesEvidence: SeriesEvidence | undefined;
+    if (metadata.series_name && (publisherMetadata?.series || mangaEnrichments.length || existingMetadata?.series) &&
+        ["Manga", "Light Novel", "Adult Manga"].includes(metadata.book_type)) {
+      seriesEvidence = {
+        isbn: metadata.isbn, series_name: metadata.series_name, book_type: metadata.book_type,
+      };
+      for (const key of sharedSeriesFields) {
+        if (!metadata[key]) continue;
+        if (fieldSources[key] === "Library series consensus" || existingMetadata ||
+            (key === "author" ? publisherMetadata?.authors.length || mangaEnrichments.some(item => item.metadata?.authors.includes(metadata.author))
+              : mangaEnrichments.length || (key === "genres" && publisherMetadata?.genres.length))) {
+          seriesEvidence[key] = metadata[key];
+        }
+      }
     }
 
     let aiConfidence = "";
@@ -700,7 +714,8 @@ export async function POST(request: NextRequest) {
     };
     metadata.genres = normalizeGenreLabels(metadata.genres).join(", ");
     const hasPremise = metadata.description.trim().length > 30;
-    const needsAiCleanup = hasPremise && (!metadata.genres || !metadata.themes || synopsisNeedsEnglish(metadata.description));
+    const needsAiCleanup = hasPremise && (synopsisNeedsEnglish(metadata.description) ||
+      (!body.seriesBatch && (!metadata.genres || !metadata.themes)));
     if (metadata.format !== "Digital" && body.useAi !== false && (needsAiCleanup || body.forceAi === true)) {
       try {
         let enrichment = await openRouter(metadata, verifiedChoices, body.forceAi === true);
@@ -802,7 +817,7 @@ export async function POST(request: NextRequest) {
       source: existingBookId ? "catalog" : "isbn",
       existingBookId,
       warnings,
-      metadata,
+      metadata, seriesEvidence,
       sources: [...new Set(sources)], fieldSources, aiFields,
       reviewFields: [...new Set(reviewFields)], usable: Boolean(metadata.title && metadata.author),
       coverCandidates,

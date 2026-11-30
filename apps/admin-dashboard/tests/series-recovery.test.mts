@@ -3,6 +3,38 @@ import {recoverSeriesMetadata} from '../app/api/catalog/lookup/series-recovery.t
 import {publisherAdapter,yenPressAdapter,parseYenEditionIndex} from '../app/api/catalog/lookup/publisher-provider.ts';
 import {emptyBookMetadata,toFormMetadata,mergeMetadata,googleAdapter} from '../app/api/catalog/lookup/metadata.ts';
 import {applyAiSuggestions,parseEnrichment} from '../app/api/catalog/lookup/ai-enrichment.ts';
+import {emptyBulkRow,recoverBatchSeries} from '../components/admin/book-batch.ts';
+
+test('verified queue metadata survives unrelated review warnings and stays within the adaptation', () => {
+  const title = 'Future Series';
+  const donor = {isbn:'9781642751376',series_name:title,book_type:'Manga',author:'A Writer',original_title:'原題',romanized_title:'Gendai',alternative_titles:'An Alias',genres:'Fantasy',themes:'Magic'};
+  const target = {isbn:'9781975374181',series_name:title,book_type:'Manga',author:'A WRITER'};
+  const [source, manga, novel] = recoverBatchSeries([
+    {...emptyBulkRow(),...donor,seriesEvidence:donor,reviewReasons:['age rating']},
+    {...emptyBulkRow(),...target,seriesEvidence:target,volume_number:'2',age_rating:'16',description:'Second volume synopsis',contributors:'B Artist',reviewReasons:['genres']},
+    {...emptyBulkRow(),...target,book_type:'Light Novel',seriesEvidence:{...target,book_type:'Light Novel'}},
+  ]);
+  assert.equal(source.age_rating, '');
+  assert.equal(manga.original_title, '原題');
+  assert.equal(manga.romanized_title, 'Gendai');
+  assert.equal(manga.alternative_titles, 'An Alias');
+  assert.equal(manga.genre, 'Fantasy');
+  assert.equal(manga.tags, 'Magic');
+  assert.equal(manga.author, 'A WRITER');
+  assert.equal(manga.description, 'Second volume synopsis');
+  assert.equal(manga.age_rating, '16');
+  assert.equal(manga.contributors, 'B Artist');
+  assert.equal(manga.volume_number, '2');
+  assert.deepEqual(manga.reviewReasons, []);
+  assert.equal(novel.original_title, '');
+});
+
+test('publisher parser accepts explicit supported age ratings and leaves mature editions for review', () => {
+  const isbn = '9781642751376';
+  const html = rating => `<button data-isbn="${isbn}"></button><h1 data-component="book-detail-meta-title">Future Series, Vol. 1</h1><div data-component="book-detail-meta-age-rating">${rating}</div>`;
+  assert.equal(publisherAdapter(html('Older Teen (16+)'), isbn)?.ageRating, '16');
+  assert.equal(publisherAdapter(html('Mature (18+)'), isbn)?.ageRating, '');
+});
 const form=()=>({...toFormMetadata(emptyBookMetadata('9781642751376')),series_name:'Future Series',book_type:'Light Novel',title:'Future Series, Vol. 1',volume_number:'1',cover_image_url:'https://example.test/one.jpg'});
 test('exact publisher display title and credits survive lower-confidence metadata', () => {
   const isbn = '9781642751376';

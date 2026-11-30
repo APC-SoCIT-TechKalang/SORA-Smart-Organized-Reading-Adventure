@@ -506,7 +506,8 @@ export function titleMatches(query: string, candidates: string[]) {
 }
 
 export function mangaSearchTitle(metadata: BookMetadata) {
-  return metadata.series || parseEditionTitle(metadata.title).series || metadata.title;
+  return (metadata.series || parseEditionTitle(metadata.title).series || metadata.title)
+    .replace(/\s*\((?:light novel|manga)\)\s*$/i, "").trim();
 }
 
 export function normalizeContributorCredits(values: string[]) {

@@ -1,10 +1,11 @@
-import { recoverSeriesMetadata } from '../../app/api/catalog/lookup/series-recovery.ts';
+import { recoverSeriesMetadata, seriesKey, type SeriesEvidence } from '../../app/api/catalog/lookup/series-recovery.ts';
 import type { FormMetadata } from '../../app/api/catalog/lookup/metadata.ts';
 import { normalizeAgeRating } from "../../lib/age-rating.ts";
 import { genreNeedsReview, normalizeGenreLabels } from "../../../../shared/catalog-genres.ts";
 import { isNonphysicalEditionFormat } from "../../../../shared/catalog-format.ts";
 
 export type BulkBookRow = {
+  seriesEvidence?: SeriesEvidence;
   queueId?: string;
   isbn: string;
   title: string;
@@ -200,7 +201,32 @@ export function fillRepeatedBooks(rows: BulkBookRow[]) {
 }
 
 export function recoverBatchSeries(rows:BulkBookRow[]):BulkBookRow[]{
- const form=(r:BulkBookRow)=>({...r,genres:r.genre,themes:r.tags,cover_image_url:r.cover_image_url||''}) as FormMetadata;
- const peers=rows.filter(r=>r.reviewed||r.metadataValidated||r.existingBookId).map(form);
- return rows.map(row=>{if(row.existingBookId)return row;const metadata=form(row);const result=recoverSeriesMetadata(metadata,peers);if(!result.applied.length)return row;return {...row,author:metadata.author,original_title:metadata.original_title,romanized_title:metadata.romanized_title,genre:metadata.genres,tags:metadata.themes,demographic:metadata.demographic};});
+  const form = (row: BulkBookRow) => ({...row, isbn: normalizeBookIsbn(row.isbn), genres: row.genre,
+    themes: row.tags, cover_image_url: row.cover_image_url || ""}) as FormMetadata;
+  const groupKey = (row: Pick<BulkBookRow, "book_type" | "series_name">) => `${row.book_type}:${seriesKey(row.series_name)}`;
+  const groups = new Map<string, SeriesEvidence[]>();
+  for (const row of rows) {
+    if (!row.series_name || row.archived) continue;
+    const evidence = row.seriesEvidence;
+    if (!evidence?.series_name || !evidence.book_type || evidence.isbn !== normalizeBookIsbn(row.isbn)) continue;
+    const key = groupKey(row);
+    if (key !== groupKey({series_name: evidence.series_name, book_type: evidence.book_type})) continue;
+    const peers = groups.get(key) ?? [];
+    peers.push(evidence);
+    groups.set(key, peers);
+  }
+  return rows.map(row => {
+    if (row.existingBookId || row.reviewed || !row.seriesEvidence?.series_name ||
+        row.seriesEvidence.book_type !== row.book_type || row.seriesEvidence.isbn !== normalizeBookIsbn(row.isbn) ||
+        seriesKey(row.seriesEvidence.series_name) !== seriesKey(row.series_name)) return row;
+    const metadata = form(row);
+    const { applied } = recoverSeriesMetadata(metadata, groups.get(groupKey(row)) ?? []);
+    if (!applied.length) return row;
+    return {...row, author: metadata.author, original_title: metadata.original_title,
+      romanized_title: metadata.romanized_title, alternative_titles: metadata.alternative_titles,
+      genre: metadata.genres, tags: metadata.themes, demographic: metadata.demographic,
+      reviewReasons: row.reviewReasons?.filter(reason => !(reason === "genres" && !row.genre && metadata.genres)
+        && !(reason === "author" && !row.author && metadata.author)),
+    };
+  });
 }

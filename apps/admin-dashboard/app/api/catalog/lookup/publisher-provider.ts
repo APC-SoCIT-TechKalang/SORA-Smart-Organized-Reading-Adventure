@@ -2,6 +2,16 @@ import { catalogProviderFetch } from '../../../../lib/catalog-provider-fetch.ts'
 import { isNonphysicalEditionFormat } from '../../../../../../shared/catalog-format.ts';
 import { googleAdapter, cleanHtml, professionalSynopsis, normalizeGenreLabels, normalizeContributorCredits, type BookMetadata } from './metadata.ts';
 const text=(s:string)=>cleanHtml(s).replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n))).replace(/&#x([a-f0-9]+);/gi,(_,n)=>String.fromCodePoint(parseInt(n,16))).replace(/&quot;/g,'"').replace(/&apos;|&#39;/g,"'").replace(/&amp;/g,'&').trim();
+
+function editionAgeRating(label: string): string {
+  if (/\b(?:mature|adults? only|explicit)\b/i.test(label)) return "";
+  const age = label.match(/\b(\d{1,2})\b/)?.[1];
+  if (age) return ["13", "16"].includes(age) ? age : "";
+  if (/\bolder[\s-]+teens?\b|^OT$/i.test(label)) return "16";
+  if (/\bteens?\b|^T$/i.test(label)) return "13";
+  if (/\ball ages\b|\beveryone\b|^E$/i.test(label)) return "0";
+  return "";
+}
 export function publisherAdapter(html:string,isbn:string):BookMetadata|null {
  // A generic landing page, another edition or a search result is not ISBN evidence.
  if(!html.includes('data-isbn="'+isbn+'"'))return null;
@@ -22,6 +32,7 @@ export function publisherAdapter(html:string,isbn:string):BookMetadata|null {
  record.bookType=rawType||record.bookType;
  const component=(key:string)=>text(html.match(new RegExp('data-component="book-detail-meta-'+key+'"[^>]*>([\\s\\S]*?)<\\/[^>]+>','i'))?.[1]||'');
  record.publisher=component('division');record.publicationDate=component('onsale').replace(/^On sale\s*/i,'');
+ record.ageRating=editionAgeRating(component('age-rating') || component('content-rating') || meta('contentRating'));
  if(isNonphysicalEditionFormat(format))record.format='Digital';
  record.binding = /paperback/i.test(format) ? 'Paperback' : /hardcover|hardback/i.test(format) ? 'Hardcover' : undefined;
  record.contributors=normalizeContributorCredits(contributors);record.description=professionalSynopsis(meta('description'));
@@ -55,7 +66,7 @@ export function yenPressAdapter(html:string,isbn:string):BookMetadata|null {
  if (panel?.[1].toLowerCase() === 'main' && /\bPaperback\b/i.test(html)) book.binding = 'Paperback';
  const detail = (label: string) => text(editionDetails.match(new RegExp(label + '<\\/span>\\s*<p[^>]*>([\\s\\S]*?)<\\/p>', 'i'))?.[1] ?? '');
  const rating = detail('Age Rating');
- book.ageRating = /\bolder teen\b/i.test(rating) ? '16' : /\bteen\b/i.test(rating) ? '13' : /\ball ages\b|\beveryone\b/i.test(rating) ? '0' : '';
+ book.ageRating = editionAgeRating(rating);
  book.publicationDate = detail('Release Date');
  book.imprint = detail('Imprint');
  book.genres=normalizeGenreLabels([...editionDetails.matchAll(/<a[^>]*href="\/genres\?[^"]*"[^>]*>([^<]+)<\/a>/gi)].map(m=>text(m[1])));
