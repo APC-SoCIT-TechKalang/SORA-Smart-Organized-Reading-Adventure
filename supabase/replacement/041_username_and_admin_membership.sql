@@ -6,8 +6,14 @@ revoke update (first_name, middle_name, last_name, birthdate, mobile_number)
   on sora_v2.users from authenticated;
 grant update (username) on sora_v2.users to authenticated;
 
-alter table sora_v2.users add constraint users_username_not_blank
-  check (length(btrim(username)) > 0) not valid;
+do $$
+begin
+  if not exists (select 1 from pg_catalog.pg_constraint
+    where conrelid = 'sora_v2.users'::regclass and conname = 'users_username_not_blank') then
+    alter table sora_v2.users add constraint users_username_not_blank
+      check (length(btrim(username)) > 0) not valid;
+  end if;
+end $$;
 
 -- Replace the old signature so PostgREST exposes one unambiguous operation.
 drop function if exists sora_v2.admin_update_reader_profile(uuid, text, text, date);

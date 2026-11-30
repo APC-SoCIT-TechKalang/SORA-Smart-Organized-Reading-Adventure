@@ -8,6 +8,8 @@ alter table sora_v2.book_copies add constraint book_copies_copy_status_check
   check (copy_status in ('In-Shelf', 'With Reader', 'In Return Cart', 'On Hold', 'Damaged', 'Withdrawn'));
 
 drop policy if exists "catalog books are visible" on sora_v2.books;
+drop policy if exists "active catalog is public" on sora_v2.books;
+drop policy if exists "staff can inspect archived books" on sora_v2.books;
 create policy "active catalog is public" on sora_v2.books for select to anon
   using (archived_at is null);
 create policy "staff can inspect archived books" on sora_v2.books for select to authenticated
