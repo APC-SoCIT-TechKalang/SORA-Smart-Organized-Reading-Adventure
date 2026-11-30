@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { unstable_cache } from "next/cache";
 import { catalogProviderFetch } from "../../../../lib/catalog-provider-fetch";
 import { measureCatalogLookup } from "../../../../lib/catalog-lookup-metrics";
+import { diagnosticPanelEnabled, sanitizeEnrichmentReport } from '../../../../lib/enrichment-diagnostic-report';
 import { temporaryAuthFailure } from "../../../../lib/authenticated-request";
 import { archiveEdition } from "./archive-provider";
 import { cleanSeriesName } from '../../../../../../shared/catalog-identity';
@@ -272,6 +273,7 @@ export async function POST(request: NextRequest) {
 }
 
 async function lookup(request: NextRequest) {
+  const lookupStarted = performance.now();
   try {
     const authorization = request.headers.get("authorization");
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -713,6 +715,12 @@ async function lookup(request: NextRequest) {
       warnings,
       metadata, seriesEvidence,
       enrichment: { ...enrichment, requestedFields: tasks.map(task => task.field), appliedFields: aiFields, reviewFields: aiReview, appliedEvidence },
+      diagnosticReport: diagnosticPanelEnabled(process.env) ? sanitizeEnrichmentReport({
+        ...enrichment, requestedFields: tasks.map(task => task.field), appliedFields: aiFields,
+        manualReview: [...new Set([...reviewFields.map(name => Object.entries(formFieldNames).find(([, label]) => label === name)?.[0] ?? name), ...aiReview])],
+        lookupMs: Math.round(performance.now() - lookupStarted), isbn: canonicalIsbn,
+        seriesReused: enrichment.seriesReused || Boolean(inheritedFrom),
+      }) : undefined,
       sources: [...new Set(sources)], fieldSources, aiFields,
       reviewFields: [...new Set(reviewFields)], usable: Boolean(metadata.title && metadata.author),
       coverCandidates,

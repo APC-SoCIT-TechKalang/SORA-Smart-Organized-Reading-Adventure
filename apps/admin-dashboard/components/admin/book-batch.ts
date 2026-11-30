@@ -5,6 +5,7 @@ import { genreNeedsReview, normalizeGenreLabels } from "../../../../shared/catal
 import { isNonphysicalEditionFormat } from "../../../../shared/catalog-format.ts";
 
 export type BulkBookRow = {
+  diagnosticReport?: import("../../lib/enrichment-diagnostic-report.ts").EnrichmentReport;
   seriesEvidence?: SeriesEvidence;
   queueId?: string;
   isbn: string;

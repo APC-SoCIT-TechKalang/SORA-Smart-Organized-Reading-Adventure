@@ -8,6 +8,8 @@ export type EnrichmentDiagnostics = {
   model?: string; provider?: string; invoked: boolean; submitted?: number; accepted?: number; rejected?: number;
   usage?: unknown; latencyMs?: number; httpStatus?: number;
   rejectedFields?: Record<string, number>;
+  rejectionReasons?: Record<string, number>;
+  seriesReused?: boolean;
 };
 const cached = new Map<string, { expires: number; result: Result }>();
 const pending = new Map<string, Promise<Result | null>>();
@@ -37,6 +39,7 @@ export async function enrichFromEvidence(requested: EnrichmentTask[], refresh = 
       return true;
     });
   }
+  if (diagnostics && reused.length) diagnostics.seriesReused = true;
   if (!tasks.length) { if (diagnostics) diagnostics.status = 'cache'; return reused; }
   const id = createHash('sha256').update(JSON.stringify([1, model, tasks])).digest('hex');
   const hit = cached.get(id);
@@ -96,32 +99,44 @@ async function runProviders(model: string, tasks: EnrichmentTask[], diagnostics?
       recordCatalogCall(provider.name);
       const response = await fetch(provider.url, { method: 'POST', headers: { ...provider.headers, 'Content-Type': 'application/json' }, body: JSON.stringify(provider.body), signal: AbortSignal.timeout(provider.ms) });
       if (!response.ok) {
-        if (diagnostics) diagnostics.httpStatus = response.status;
+        if (diagnostics) { diagnostics.httpStatus = response.status; diagnostics.latencyMs = Date.now() - started; }
         void response.body?.cancel().catch(() => {});
         console.info('Catalog evidence AI', { provider: provider.name, status: response.status, latencyMs: Date.now() - started });
         continue;
       }
       const data = await response.json();
+      if (diagnostics) diagnostics.httpStatus = response.status;
       const content = data.choices?.[0]?.message?.content ?? data.candidates?.[0]?.content?.parts?.map((item: { text?: string }) => item.text ?? '').join('');
       const parsed = JSON.parse(String(content).replace(/^```(?:json)?\s*|\s*```$/g, ''));
       if (!Array.isArray(parsed?.suggestions)) continue;
       const result = validateEvidenceSuggestions(parsed.suggestions, tasks);
       if (diagnostics) {
         const rejectedFields: Record<string, number> = {};
-        for (const suggestion of parsed.suggestions) {
-          if (validateEvidenceSuggestions([suggestion], tasks).length) continue;
+        const rejectionReasons: Record<string, number> = {};
+        for (const [index, suggestion] of parsed.suggestions.entries()) {
+          if (index < 32 && validateEvidenceSuggestions([suggestion], tasks).length) continue;
           const field = tasks.some(task => task.field === suggestion?.field) ? suggestion.field : 'unrequested';
           rejectedFields[field] = (rejectedFields[field] ?? 0) + 1;
+          const task = tasks.find(task => task.field === suggestion?.field);
+          const evidence = task?.evidence.find(item => item.id === suggestion?.evidenceId);
+          const normalize = (value: string) => value.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
+          const reason = index >= 32 ? 'response_limit'
+            : !suggestion || typeof suggestion.value !== 'string' || typeof suggestion.quote !== 'string' ? 'invalid_shape'
+            : !task ? 'unrequested_field' : !evidence ? 'unknown_evidence'
+            : !normalize(evidence.excerpt).includes(normalize(suggestion.quote)) ? 'quote_mismatch' : 'unsupported_value';
+          rejectionReasons[reason] = (rejectionReasons[reason] ?? 0) + 1;
         }
         Object.assign(diagnostics, { status: 'completed', submitted: parsed.suggestions.length, accepted: result.length,
-          rejected: parsed.suggestions.length - result.length, rejectedFields, usage: data.usage ?? data.usageMetadata,
+          rejected: parsed.suggestions.length - result.length, rejectedFields, rejectionReasons, usage: data.usage ?? data.usageMetadata,
           latencyMs: Date.now() - started });
       }
       console.info('Catalog evidence AI', { provider: provider.name, model: provider.name === 'OpenRouter' ? model : undefined, latencyMs: Date.now() - started, requested: tasks.length, accepted: result.length, usage: data.usage ?? data.usageMetadata });
       return result;
     } catch (error) {
+      if (diagnostics) diagnostics.latencyMs = Date.now() - started;
       console.info('Catalog evidence AI unavailable', { provider: provider.name, latencyMs: Date.now() - started, reason: error instanceof Error ? error.name : 'unknown' });
     }
+    if (diagnostics) diagnostics.latencyMs = Date.now() - started;
   }
   return null;
 }
