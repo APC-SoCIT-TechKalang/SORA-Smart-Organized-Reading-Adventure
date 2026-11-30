@@ -70,10 +70,10 @@ const formFieldNames: Record<string, string> = {
 
 async function validatedCoverUrls(urls: string[]) {
   const valid: string[] = [];
-  for (const url of [...new Set(urls)].slice(0, 8)) {
-    const checked = await validateCoverUrl(url);
-    if (checked) valid.push(checked);
-    else console.info("Catalog cover rejected", { url, reason: "unavailable or not an image" });
+  const candidates = [...new Set(urls)].slice(0, 8);
+  for (let offset = 0; offset < candidates.length; offset += 3) {
+    const checked = await Promise.all(candidates.slice(offset, offset + 3).map(url => validateCoverUrl(url)));
+    valid.push(...checked.filter(Boolean));
   }
   return valid;
 }
@@ -1006,7 +1006,8 @@ export async function POST(request: NextRequest) {
 
     // Validate covers before calculating review fields. A provider placeholder
     // must be treated as missing, so the UI can offer title search or upload.
-    let coverCandidates = await validatedCoverUrls(normalized.coverUrls);
+    let coverCandidates = await validatedCoverUrls([...normalized.coverUrls,
+      `https://covers.openlibrary.org/b/isbn/${encodeURIComponent(normalized.isbn13)}-L.jpg?default=false`]);
     metadata.cover_image_url = coverCandidates[0] ?? "";
     fieldSources.cover_image_url = coverCandidates.length ? (fieldSources.cover_image_url || sources[0]) : "";
 

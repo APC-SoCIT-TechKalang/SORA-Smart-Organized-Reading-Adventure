@@ -22,7 +22,7 @@ const field = "w-full rounded-xl border border-[#e5cda9] bg-[#fffdfa] px-3 py-2.
 const shelfName = (name:string) => name.match(/Shelf A\d+/i)?.[0] || name;
 
 function mergeImportedMetadata(row:BulkBookRow,found:BulkBookRow):BulkBookRow {
-  return {...row,title:found.title||row.title,author:found.author||row.author,original_title:found.original_title||row.original_title,romanized_title:found.romanized_title||row.romanized_title,contributors:found.contributors||row.contributors,series_name:found.series_name||row.series_name,volume_number:found.volume_number||row.volume_number,publisher:found.publisher||row.publisher,publication_date:found.publication_date||row.publication_date,imprint:found.imprint||row.imprint,genre:found.genre||row.genre,tags:found.tags||row.tags,demographic:found.demographic||row.demographic,description:found.description||row.description,book_type:found.book_type||row.book_type,age_rating:found.age_rating||row.age_rating,cover_image_url:found.cover_image_url||row.cover_image_url,existingBookId:found.existingBookId,reviewReasons:found.reviewReasons,reviewed:false,metadataValidated:found.metadataValidated};
+  return {...row,title:found.title||row.title,author:found.author||row.author,original_title:found.original_title||row.original_title,romanized_title:found.romanized_title||row.romanized_title,contributors:found.contributors||row.contributors,series_name:found.series_name||row.series_name,volume_number:found.volume_number||row.volume_number,publisher:found.publisher||row.publisher,publication_date:found.publication_date||row.publication_date,imprint:found.imprint||row.imprint,genre:found.genre||row.genre,tags:found.tags||row.tags,demographic:found.demographic||row.demographic,description:found.description||row.description,book_type:found.book_type||row.book_type,age_rating:found.age_rating||row.age_rating,cover_image_url:found.cover_image_url||row.cover_image_url,coverCandidates:found.coverCandidates||row.coverCandidates,existingBookId:found.existingBookId,reviewReasons:found.reviewReasons,reviewed:false,metadataValidated:found.metadataValidated};
 }
 
 export function BulkAddBooks({ data, close, run }:Props) {
@@ -80,7 +80,7 @@ export function BulkAddBooks({ data, close, run }:Props) {
     const result=await response.json() as LookupResponse;
     if(!response.ok)throw new Error(result.error||"No metadata was found.");
     const meta=result.metadata||{};
-    return {...emptyBulkRow(),isbn,quantity,title:meta.title||"",author:meta.author||"",original_title:meta.original_title||"",romanized_title:meta.romanized_title||"",contributors:meta.contributors||"",series_name:meta.series_name||"",volume_number:meta.volume_number||"",publisher:meta.publisher||"",publication_date:meta.publication_date||"",imprint:meta.imprint||"",genre:cleanBookGenres(meta.genres||meta.genre||"").join(", "),tags:meta.themes||"",demographic:meta.demographic||"",description:meta.description||"",format:meta.format||"Physical",book_type:meta.book_type||"",age_rating:normalizeAgeRating(meta.age_rating),shelf_location:shelves[0]||"",cover_image_url:result.coverCandidates?.[0]||meta.cover_image_url,existingBookId:result.existingBookId??undefined,reviewReasons:result.reviewFields||[],reviewed:false,metadataValidated:!(result.reviewFields||[]).length};
+    return {...emptyBulkRow(),isbn,quantity,title:meta.title||"",author:meta.author||"",original_title:meta.original_title||"",romanized_title:meta.romanized_title||"",contributors:meta.contributors||"",series_name:meta.series_name||"",volume_number:meta.volume_number||"",publisher:meta.publisher||"",publication_date:meta.publication_date||"",imprint:meta.imprint||"",genre:cleanBookGenres(meta.genres||meta.genre||"").join(", "),tags:meta.themes||"",demographic:meta.demographic||"",description:meta.description||"",format:meta.format||"Physical",book_type:meta.book_type||"",age_rating:normalizeAgeRating(meta.age_rating),shelf_location:shelves[0]||"",cover_image_url:result.coverCandidates?.[0]||meta.cover_image_url,coverCandidates:result.coverCandidates,existingBookId:result.existingBookId??undefined,reviewReasons:result.reviewFields||[],reviewed:false,metadataValidated:!(result.reviewFields||[]).length};
   };
 
   const lookup=async()=>{
@@ -242,7 +242,7 @@ function QueueCard({row,index,shelves,showError,expanded,toggle,edit,selected,se
   return <article className={`border-b border-[#ead3b2] py-3 ${showError&&issue?"bg-[#fff1ec]":""}`}>
     <div className="flex items-center gap-3">
       <input type="checkbox" checked={selected} onChange={select} aria-label={`Select ${row.title||row.isbn} for removal`} className="h-4 w-4 shrink-0 accent-[#a83d12]" />
-      <div className="relative flex h-[72px] w-12 shrink-0 items-center justify-center overflow-hidden rounded-md border border-[#ead3b2] bg-[#f8ead8]"><BookOpen size={15} className="text-[#a66b3e]"/>{row.cover_image_url&&<img src={row.cover_image_url} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" onError={event=>{event.currentTarget.style.display="none";}}/>}</div>
+      <QueueCover row={row} onLoaded={url=>edit(index,"cover_image_url",url)} />
       <div className="min-w-0 flex-1"><p className="line-clamp-2 text-xs font-bold text-[#54341f]" title={row.title||row.isbn}>{row.title||`ISBN ${row.isbn}`}</p><p className="mt-1 line-clamp-2 text-[10px] text-[#856a55]">{row.author||"Metadata unavailable"}</p><p className={`mt-1 text-[10px] ${issue?"text-[#c45118]":"text-[#16855b]"}`}>{lookupError?"Lookup failed · Needs review":issue?"Needs review":"✓ Ready to register"}</p></div>
       <div className="grid grid-cols-2 gap-4 text-center text-[10px]"><div><span className="block text-[#856a55]">Copies</span><b className="mt-1 block text-xs">{row.quantity}</b></div><div><span className="block text-[#856a55]">Shelf</span><b className="mt-1 block text-xs font-normal">{row.shelf_location||"Unassigned"}</b></div></div>
       <button aria-label={`Edit ${row.title||"item"}`} onClick={toggle} className="rounded-xl p-2 text-[#87583a] hover:bg-[#f4e6d3]"><Pencil size={14}/></button>
@@ -264,11 +264,44 @@ function QueueCard({row,index,shelves,showError,expanded,toggle,edit,selected,se
         <label className="text-[10px] font-bold uppercase tracking-[.12em] text-[#765640]">Format<select value={row.format} disabled={catalogLocked} onChange={event=>edit(index,"format",event.target.value)} className={`${field} mt-1`}><option>Physical</option></select></label><Input label="Cover image URL" value={row.cover_image_url||""} disabled={catalogLocked} onChange={value=>edit(index,"cover_image_url",value)}/>
       </div>
       <Textarea label="Synopsis" value={row.description} disabled={catalogLocked} placeholder="Description shown on the book detail screen..." onChange={value=>edit(index,"description",value)}/>
+      {!catalogLocked && <QueueCoverUpload onUploaded={url => edit(index,"cover_image_url",url)} />}
       <p className="mb-3 mt-5 font-serif text-base text-[#65432d]">Physical copy</p>
       <div className="grid gap-3 sm:grid-cols-2"><Input label="Copies" value={String(row.quantity)} type="number" onChange={value=>edit(index,"quantity",Number(value))}/><label className="text-[10px] font-bold uppercase tracking-[.12em] text-[#765640]">Shelf<select value={row.shelf_location} onChange={event=>edit(index,"shelf_location",event.target.value)} className={`${field} mt-1`}><option value="">Select shelf</option>{shelves.map(value=><option key={value}>{value}</option>)}</select></label><Input label="Condition" value={row.condition_notes||""} placeholder="e.g. New" onChange={value=>edit(index,"condition_notes",value)}/><Input label="Acquisition date" value={row.acquisition_date||""} type="date" onChange={value=>edit(index,"acquisition_date",value)}/></div>
       <div className="mt-4 flex flex-wrap justify-between gap-2"><button onClick={split} className="text-[10px] font-bold text-[#b9481b]">Assign one copy to another shelf</button></div>
     </div>}
   </article>;
+}
+function QueueCoverUpload({ onUploaded }: { onUploaded: (url: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function upload(file: File | undefined) {
+    if (!file || busy) return;
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) {
+      setError("Choose a JPG, PNG, or WebP image up to 5 MB."); return;
+    }
+    setBusy(true); setError("");
+    try {
+      const extension = file.type === "image/jpeg" ? "jpg" : file.type === "image/png" ? "png" : "webp";
+      const result = await database().storage.from("book-covers").upload(`${crypto.randomUUID()}.${extension}`, file, { contentType: file.type, cacheControl: "3600" });
+      if (result.error) throw result.error;
+      onUploaded(database().storage.from("book-covers").getPublicUrl(result.data.path).data.publicUrl);
+    } catch { setError("Cover upload failed. Check your staff access and the book-covers storage bucket, then try again."); }
+    finally { setBusy(false); }
+  }
+  return <div className="mt-3 rounded-xl border border-[#e5cda9] bg-[#fffaf1] p-3 text-xs text-[#765640]">
+    <label className="block font-bold">{busy ? "Uploading cover…" : "Upload this edition’s cover"}<input type="file" disabled={busy} accept="image/jpeg,image/png,image/webp" className="mt-2 block w-full min-w-0" onChange={event => { void upload(event.target.files?.[0]); event.target.value = ""; }} /></label>
+    <p className="mt-2">Use a cover photo or image you are allowed to upload. Match the volume and edition. JPG, PNG, or WebP, up to 5 MB.</p>
+    {error && <p role="alert" className="mt-2 text-rose-700">{error}</p>}
+  </div>;
+}
+function QueueCover({ row, onLoaded }: { row: BulkBookRow; onLoaded: (url: string) => void }) {
+  const [failed, setFailed] = useState<string[]>([]);
+  const candidates = [...new Set([row.cover_image_url, ...(row.coverCandidates ?? [])].filter((url): url is string => !!url))];
+  const source = candidates.find(url => !failed.includes(url));
+  return <div className="relative flex h-[72px] w-12 shrink-0 items-center justify-center overflow-hidden rounded-md border border-[#ead3b2] bg-[#f8ead8]" title={source ? row.title : "Cover unavailable. Open Edit to upload a cover or enter an image URL."}>
+    <BookOpen size={15} className="text-[#a66b3e]" />
+    {source && <img key={source} src={source} alt={`${row.title || "Book"} cover`} loading="lazy" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full object-contain" onLoad={() => { if (source !== row.cover_image_url && !row.existingBookId) onLoaded(source); }} onError={() => setFailed(urls => [...urls, source])} />}
+  </div>;
 }
 function Input({label,value,onChange,disabled=false,type="text",placeholder=""}:{label:string;value:string;onChange:(value:string)=>void;disabled?:boolean;type?:string;placeholder?:string}){return <label className="text-[10px] font-bold uppercase tracking-[.12em] text-[#765640]">{label}<input type={type} value={value} disabled={disabled} placeholder={placeholder} onChange={event=>onChange(event.target.value)} className={`${field} mt-1 disabled:bg-[#f3eadf] disabled:text-[#9d8877]`}/></label>}
 function Textarea({label,value,onChange,disabled=false,placeholder=""}:{label:string;value:string;onChange:(value:string)=>void;disabled?:boolean;placeholder?:string}){return <label className="mt-3 block text-[10px] font-bold uppercase tracking-[.12em] text-[#765640]">{label}<textarea rows={4} value={value} disabled={disabled} placeholder={placeholder} onChange={event=>onChange(event.target.value)} className={`${field} mt-1 resize-y disabled:bg-[#f3eadf] disabled:text-[#9d8877]`}/></label>}

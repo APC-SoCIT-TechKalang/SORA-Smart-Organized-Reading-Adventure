@@ -24,6 +24,7 @@ export type BulkBookRow = {
   shelf_location: string;
   quantity: number;
   cover_image_url?: string;
+  coverCandidates?: string[];
   condition_notes?: string;
   acquisition_date?: string;
   existingBookId?: number;
