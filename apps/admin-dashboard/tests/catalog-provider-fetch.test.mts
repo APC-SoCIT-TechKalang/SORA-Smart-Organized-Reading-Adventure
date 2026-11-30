@@ -14,7 +14,9 @@ test('provider requests deduplicate, cache successful responses, and cool down 4
     assert.equal(calls, 1);
     globalThis.fetch = async () => { calls++; return new Response(null, { status: 429, headers: { 'retry-after': '60' } }); };
     assert.equal((await catalogProviderFetch('https://throttled-test.invalid/isbn/2')).status, 429);
-    assert.equal((await catalogProviderFetch('https://throttled-test.invalid/isbn/3')).status, 429);
+    const blocked = await catalogProviderFetch('https://throttled-test.invalid/isbn/3');
+    assert.equal(blocked.status, 429);
+    assert.ok(Number(blocked.headers.get('Retry-After')) >= 59);
     assert.equal(calls, 2);
   } finally { globalThis.fetch = original; }
 });

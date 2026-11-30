@@ -1,4 +1,5 @@
 import { recordCatalogCall } from './catalog-lookup-metrics.ts';
+import { retryAfterMs } from './catalog-retry.ts';
 
 const cache = new Map<string, { response: Response; expires: number }>();
 const pending = new Map<string, Promise<Response>>();
@@ -6,13 +7,6 @@ const providers = new Map<string, { tail: Promise<void>; nextSlot: number; block
 const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const transientStatuses = new Set([429, 500, 502, 503, 504]);
 const maxRetries = 2;
-
-function retryAfterMs(value: string | null) {
-  if (!value) return undefined;
-  if (/^\d+$/.test(value)) return Number(value) * 1000;
-  const date = Date.parse(value);
-  return Number.isFinite(date) ? Math.max(0, date - Date.now()) : undefined;
-}
 
 // Limits apply per runtime instance. The provider's own quota is authoritative.
 export async function catalogProviderFetch(url: string | URL, init: RequestInit & {
@@ -41,7 +35,8 @@ export async function catalogProviderFetch(url: string | URL, init: RequestInit 
       if (slot > deadline || provider.blockedUntil - Date.now() > 2_000) {
         const throttled = provider.blockedUntil > Date.now();
         console.info("Catalog provider request skipped", { host, reason: throttled ? "retry-after" : "queue deadline" });
-        return new Response(null, { status: throttled ? 429 : 503 });
+        return new Response(null, { status: throttled ? 429 : 503,
+          headers: throttled ? { 'Retry-After': String(Math.max(1, Math.ceil((provider.blockedUntil - Date.now()) / 1000))) } : undefined });
       }
       await pause(slot - Date.now());
       const remaining = deadline - Date.now();
@@ -64,7 +59,7 @@ export async function catalogProviderFetch(url: string | URL, init: RequestInit 
       if (transientStatuses.has(response.status)) {
         console.info("Catalog upstream HTTP response", { host, status: response.status, attempt: attempt + 1, retryAfterMs: retryAfter });
       }
-      const delay = Math.max(backoff, retryAfter ?? 0);
+      const delay = Math.max(backoff, retryAfter ?? (response.status === 429 ? 30_000 : 0));
       if (response.status === 429) provider.blockedUntil = Date.now() + delay;
       if (transientStatuses.has(response.status) && attempt < maxRetries && delay <= 2_000 && Date.now() + delay < deadline) {
         // Do not await cancellation of a body that may share an upstream stream.
@@ -75,6 +70,12 @@ export async function catalogProviderFetch(url: string | URL, init: RequestInit 
       if (cacheResponse && (response.ok || response.status === 404)) {
         if (cache.size >= 500) cache.delete(cache.keys().next().value!);
         cache.set(key, { response: response.clone(), expires: Date.now() + (response.ok ? 3_600_000 : 60_000) });
+      }
+      if (response.status === 429) {
+        // Normalize even absent/date-based upstream headers for the route and queue.
+        const headers = new Headers(response.headers);
+        headers.set('Retry-After', String(Math.max(1, Math.ceil((provider.blockedUntil - Date.now()) / 1000))));
+        return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
       }
       return response;
     }

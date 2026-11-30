@@ -95,11 +95,15 @@ export function validIsbn(value: string) {
 }
 
 export function catalogFailure(
-  attempts: Array<{ status: number; failed: boolean }>,
+  attempts: Array<{ status: number; failed: boolean; retrySeconds?: number }>,
   foundCount: number,
 ) {
   if (foundCount) return null;
-  if (attempts.some((attempt) => attempt.status === 429)) return { status: 429, error: "A catalog provider is rate-limiting requests. Wait briefly, then retry the ISBN lookup." };
+  const limited = attempts.filter(attempt => attempt.status === 429);
+  if (limited.length) {
+    const retryAfterSeconds = Math.max(...limited.map(attempt => attempt.retrySeconds ?? 30));
+    return { status: 429, retryAfterSeconds, error: `A book information service is temporarily limiting requests. Retry in ${retryAfterSeconds} seconds.` };
+  }
   if (attempts.length > 0 && attempts.every((attempt) => attempt.failed)) return { status: 503, error: "Catalog services are temporarily unavailable. Retry the lookup in a moment." };
   return { status: 404, error: "No catalog metadata was found for this ISBN. You may search by title explicitly or enter the volume manually." };
 }

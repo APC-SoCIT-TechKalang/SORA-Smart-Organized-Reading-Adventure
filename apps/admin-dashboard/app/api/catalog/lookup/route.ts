@@ -6,6 +6,7 @@ import { enrichFromEvidence, type EnrichmentDiagnostics } from './evidence-provi
 import { NextRequest, NextResponse } from "next/server";
 import { unstable_cache } from "next/cache";
 import { catalogProviderFetch } from "../../../../lib/catalog-provider-fetch";
+import { retryAfterMs } from '../../../../lib/catalog-retry.ts';
 import { measureCatalogLookup } from "../../../../lib/catalog-lookup-metrics";
 import { diagnosticPanelEnabled, sanitizeEnrichmentReport } from '../../../../lib/enrichment-diagnostic-report';
 import { temporaryAuthFailure } from "../../../../lib/authenticated-request";
@@ -46,7 +47,7 @@ export const runtime = "nodejs";
 
 const loadPublisherIndex = unstable_cache(fetchYenEditionPaths, ["yen-press-isbn-paths-v1"], { revalidate: 86400 });
 
-type SourceResult = { metadata: BookMetadata | null; source: string; status: number; rejectedReason?: string };
+type SourceResult = { metadata: BookMetadata | null; source: string; status: number; rejectedReason?: string; retrySeconds?: number };
 type TitleCandidate = {
   id: string;
   source: string;
@@ -101,7 +102,7 @@ async function googleBooks(isbn: string): Promise<SourceResult> {
     signal: AbortSignal.timeout(8000),
     next: { revalidate: 86400 },
   });
-  if (!response.ok) return { metadata: null, source: "Google Books", status: response.status, rejectedReason: `HTTP ${response.status}` };
+  if (!response.ok) return { metadata: null, source: "Google Books", status: response.status, retrySeconds: Math.ceil((retryAfterMs(response.headers.get('retry-after')) ?? 30_000) / 1000), rejectedReason: `HTTP ${response.status}` };
   const result = (await response.json()) as {
     items?: Array<{ selfLink?: string; volumeInfo?: Record<string, unknown>; saleInfo?: { isEbook?: boolean } }>;
   };
@@ -133,7 +134,7 @@ async function openLibrary(isbn: string): Promise<SourceResult> {
   const readEdition = async (url: string) => {
     const response = await read(url);
     const record = response.ok ? await response.json() as Record<string, unknown> : null;
-    return { status: response.status, record: record && matchesIsbn(record) ? record : null };
+    return { status: response.status, retrySeconds: Math.ceil((retryAfterMs(response.headers.get('retry-after')) ?? 30_000) / 1000), record: record && matchesIsbn(record) ? record : null };
   };
   const origin = "https://openlibrary.org";
   let edition = await readEdition(origin + "/isbn/" + encodeURIComponent(isbn) + ".json");
@@ -143,7 +144,7 @@ async function openLibrary(isbn: string): Promise<SourceResult> {
     search.searchParams.set("fields", "edition_key,editions,editions.key,editions.isbn");
     search.searchParams.set("limit", "3");
     const response = await read(search);
-    if (!response.ok) return { metadata: null, source: "Open Library", status: response.status };
+    if (!response.ok) return { metadata: null, source: "Open Library", status: response.status, retrySeconds: Math.ceil((retryAfterMs(response.headers.get('retry-after')) ?? 30_000) / 1000) };
     const data = await response.json() as { docs?: { edition_key?: string[]; editions?: { docs?: Record<string, unknown>[] } }[] };
     const candidates = (data.docs ?? []).flatMap(work => [
       ...(work.editions?.docs ?? []).filter(matchesIsbn).map(item => String(item.key)),
@@ -156,7 +157,7 @@ async function openLibrary(isbn: string): Promise<SourceResult> {
       if (edition.record || edition.status >= 429) break;
     }
   }
-  if (!edition.record) return { metadata: null, source: "Open Library", status: edition.status, rejectedReason: "No exact edition record verified" };
+  if (!edition.record) return { metadata: null, source: "Open Library", status: edition.status, retrySeconds: edition.retrySeconds, rejectedReason: "No exact edition record verified" };
   const record = edition.record;
   const readLinked = async (link: unknown, pattern: RegExp) => {
     const key = (link as { key?: string } | null)?.key;
@@ -425,7 +426,7 @@ async function lookup(request: NextRequest) {
 
     // Google Books is authoritative first; Open Library fills only blanks.
     const found: SourceResult[] = [];
-    const attempts: Array<{ source: string; status: number; failed: boolean }> = [];
+    const attempts: Array<{ source: string; status: number; failed: boolean; retrySeconds?: number }> = [];
     const lookupProviders = [googleBooks, openLibrary];
     const publisherRequest = recoverPublisherEdition(canonicalIsbn, emptyBookMetadata(canonicalIsbn), loadPublisherIndex);
     const [lookupResults, indexedPublisher] = await Promise.all([
@@ -435,7 +436,7 @@ async function lookup(request: NextRequest) {
     for (const [index, outcome] of lookupResults.entries()) {
       if (outcome.status === "fulfilled") {
         const result = outcome.value;
-        attempts.push({ source: result.source, status: result.status, failed: result.status >= 400 && result.status !== 404 });
+        attempts.push({ source: result.source, status: result.status, retrySeconds: result.retrySeconds, failed: result.status >= 400 && result.status !== 404 });
         console.info("Catalog source result", { isbn: canonicalIsbn, source: result.source, status: result.status, accepted: Boolean(result.metadata), reason: result.rejectedReason });
         if (result.metadata) found.push(result);
       } else {
@@ -451,7 +452,8 @@ async function lookup(request: NextRequest) {
       if (recovered) found.push({ metadata: recovered, source: "Internet Archive", status: 200 });
     }
     const failure = catalogFailure(attempts, found.length + (existingMetadata ? 1 : 0));
-    if (failure) return NextResponse.json({ error: failure.error }, { status: failure.status });
+    if (failure) return NextResponse.json({ error: failure.error }, { status: failure.status,
+      headers: failure.status === 429 ? { 'Retry-After': String(failure.retryAfterSeconds) } : undefined });
     const primary = found[0]?.metadata ?? existingMetadata!;
     const merged = mergeMetadata(primary, ...found.slice(1).map((result) => result.metadata!), ...(existingMetadata && primary !== existingMetadata ? [existingMetadata] : []));
     if (body.action === "find-cover") {
