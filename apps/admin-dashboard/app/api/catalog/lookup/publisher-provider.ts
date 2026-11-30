@@ -1,4 +1,5 @@
 import { catalogProviderFetch } from '../../../../lib/catalog-provider-fetch.ts';
+import { isNonphysicalEditionFormat } from '../../../../../../shared/catalog-format.ts';
 import { googleAdapter, cleanHtml, professionalSynopsis, normalizeGenreLabels, normalizeContributorCredits, type BookMetadata } from './metadata.ts';
 const text=(s:string)=>cleanHtml(s).replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n))).replace(/&#x([a-f0-9]+);/gi,(_,n)=>String.fromCodePoint(parseInt(n,16))).replace(/&quot;/g,'"').replace(/&apos;|&#39;/g,"'").replace(/&amp;/g,'&').trim();
 export function publisherAdapter(html:string,isbn:string):BookMetadata|null {
@@ -21,7 +22,7 @@ export function publisherAdapter(html:string,isbn:string):BookMetadata|null {
  record.bookType=rawType||record.bookType;
  const component=(key:string)=>text(html.match(new RegExp('data-component="book-detail-meta-'+key+'"[^>]*>([\\s\\S]*?)<\\/[^>]+>','i'))?.[1]||'');
  record.publisher=component('division');record.publicationDate=component('onsale').replace(/^On sale\s*/i,'');
- if(/ebook|e-book|digital|audio/i.test(format))record.format='Digital';
+ if(isNonphysicalEditionFormat(format))record.format='Digital';
  record.binding = /paperback/i.test(format) ? 'Paperback' : /hardcover|hardback/i.test(format) ? 'Hardcover' : undefined;
  record.contributors=normalizeContributorCredits(contributors);record.description=professionalSynopsis(meta('description'));
  const cover=meta('og:image');if(/^https:\/\//.test(cover)&&cover.includes(isbn))record.coverUrls=[cover];

@@ -1,6 +1,7 @@
 import { standardCatalogTitle } from "../../../../lib/catalog-title.ts";
 import { cleanSeriesName, cleanVolumeMarkers } from '../../../../../../shared/catalog-identity.ts';
 import { normalizeGenreLabels } from "../../../../../../shared/catalog-genres.ts";
+import { isNonphysicalEditionFormat } from "../../../../../../shared/catalog-format.ts";
 export { isMetadataIdentifier, normalizeGenreLabels } from "../../../../../../shared/catalog-genres.ts";
 export type BookMetadata = {
   isbn10: string;
@@ -337,7 +338,7 @@ export function openLibraryAdapter(info: RecordValue, requestedIsbn: string, des
   result.publisher = [...strings(info.publisher), ...strings(info.publishers)][0] ?? "";
   result.publicationDate = typeof info.publish_date === "string" ? info.publish_date : strings(info.publish_date)[0] ?? String(info.first_publish_year ?? "");
   const physicalFormat = String(info.physical_format ?? "").trim();
-  if (/\b(?:e-?book|electronic|digital|audiobook)\b/i.test(physicalFormat)) result.format = "Digital";
+  if (isNonphysicalEditionFormat(physicalFormat)) result.format = "Digital";
   else if (/\b(?:paperback|softcover)\b/i.test(physicalFormat)) result.binding = "Paperback";
   else if (/\b(?:hardcover|hardback)\b/i.test(physicalFormat)) result.binding = "Hardcover";
   result.genres = normalizeGenreLabels([...strings(info.subject), ...strings(info.subjects)]);
@@ -591,7 +592,7 @@ export function fromFormMetadata(metadata: Partial<FormMetadata>): BookMetadata 
   result.publisher = metadata.publisher ?? "";
   result.publicationDate = metadata.publication_date ?? "";
   result.imprint = metadata.imprint ?? "";
-  result.format = metadata.format ?? "Physical";
+  result.format = isNonphysicalEditionFormat(metadata.format ?? "") ? "Digital" : metadata.format ?? "Physical";
   result.bookType = metadata.book_type ?? "";
   result.demographic = metadata.demographic ?? "";
   result.ageRating = metadata.age_rating ?? "";

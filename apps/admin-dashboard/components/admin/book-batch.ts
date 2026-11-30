@@ -2,6 +2,7 @@ import { recoverSeriesMetadata } from '../../app/api/catalog/lookup/series-recov
 import type { FormMetadata } from '../../app/api/catalog/lookup/metadata.ts';
 import { normalizeAgeRating } from "../../lib/age-rating.ts";
 import { genreNeedsReview, normalizeGenreLabels } from "../../../../shared/catalog-genres.ts";
+import { isNonphysicalEditionFormat } from "../../../../shared/catalog-format.ts";
 
 export type BulkBookRow = {
   queueId?: string;
@@ -121,7 +122,7 @@ export function parseBookBatch(text: string): BulkBookRow[] {
 }
 
 export function bulkRowError(row: BulkBookRow) {
-  if (/^(?:digital|ebook|e-book|audio(?:book)?)$/i.test(row.format.trim())) return "Digital edition. Scan the ISBN printed on the physical book.";
+  if (isNonphysicalEditionFormat(row.format)) return "Digital edition. Scan the ISBN printed on the physical book.";
   if (row.archived) return "Restore this archived edition or remove it from the queue before registration.";
   if (!validBookIsbn(row.isbn)) return "Enter a valid ISBN-10 or ISBN-13.";
   if (!Number.isInteger(row.quantity) || row.quantity < 1 || row.quantity > 100) return "Quantity must be between 1 and 100 copies per row.";
