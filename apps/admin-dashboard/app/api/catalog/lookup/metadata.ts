@@ -56,7 +56,7 @@ const nonGenrePatterns = [
   /comic books, strips/i, /fiction$/i,
 ];
 
-const mangaPublisherPattern = /kodansha|viz media|shonen jump|seven seas|yen press|vertical|dark horse manga|tokyopop|square enix manga/i;
+export function sameAdaptation(base: BookMetadata, candidate: BookMetadata) { return ["Manga", "Light Novel", "Adult Manga", "Comic"].includes(base.bookType) && base.bookType === candidate.bookType; }
 
 export function normalizeIsbn(value: string) {
   return value.toUpperCase().replace(/[^0-9X]/g, "");
@@ -432,6 +432,7 @@ export function mergeMangaEnrichment(primary: BookMetadata, ...matches: BookMeta
     genres: [...primary.genres], themes: [...primary.themes], coverUrls: [...primary.coverUrls],
   };
   for (const match of matches) {
+    if (!sameAdaptation(primary, match)) continue;
     // ISBN providers sometimes put translation and production credits in the
     // author slot. A title-matched manga source can suggest the creator while
     // retaining those edition credits for librarian review.
@@ -444,7 +445,7 @@ export function mergeMangaEnrichment(primary: BookMetadata, ...matches: BookMeta
     result.originalTitle ||= match.originalTitle;
     result.romanizedTitle ||= match.romanizedTitle;
     result.series ||= match.series;
-    result.volume ||= match.volume;
+
     result.demographic ||= match.demographic;
     result.bookType ||= match.bookType;
     result.description ||= professionalSynopsis(match.description);
@@ -458,13 +459,13 @@ export function mergeMangaEnrichment(primary: BookMetadata, ...matches: BookMeta
 export function inferBookType(metadata: BookMetadata) {
   const evidence = `${metadata.title} ${metadata.publisher} ${metadata.genres.join(" ")}`;
   if (/light novel/i.test(evidence)) return "Light Novel";
-  if (/manga|shonen|shojo|seinen|josei/i.test(evidence) || mangaPublisherPattern.test(metadata.publisher)) return "Manga";
+  if (/manga|shonen|shojo|seinen|josei/i.test(evidence)) return "Manga";
   if (/comic|graphic novel/i.test(evidence)) return "Comic";
   return "";
 }
 
 export function likelyManga(metadata: BookMetadata) {
-  return inferBookType(metadata) === "Manga";
+  return ["Manga", "Light Novel", "Adult Manga"].includes(metadata.bookType || inferBookType(metadata));
 }
 
 function comparableTitle(value: string) {
@@ -485,13 +486,16 @@ export function mangaSearchTitle(metadata: BookMetadata) {
 }
 
 export function toFormMetadata(metadata: BookMetadata): FormMetadata {
+  const stripMaterial = (value: string) => value.replace(/\s*\(\s*(?:light novel|manga)\s*\)/gi, "").trim();
+  const title = /Manga|Light Novel/.test(metadata.bookType) ? stripMaterial(metadata.title) : metadata.title;
+  const series = /Manga|Light Novel/.test(metadata.bookType) ? stripMaterial(metadata.series) : metadata.series;
   return {
-    title: standardCatalogTitle(metadata.title, metadata.series, metadata.volume, metadata.bookType),
+    title: standardCatalogTitle(title, series, metadata.volume, metadata.bookType),
     original_title: metadata.originalTitle,
     romanized_title: metadata.romanizedTitle,
     author: metadata.authors[0] ?? "",
     contributors: cleanLabels([...metadata.contributors, ...metadata.authors.slice(1)]).join(", "),
-    series_name: metadata.series,
+    series_name: series,
     volume_number: metadata.volume,
     isbn: metadata.isbn13,
     publisher: metadata.publisher,

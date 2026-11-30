@@ -143,9 +143,11 @@ test('rejects broken/non-image cover responses and accepts images', async () => 
 
 test('manga enrichment cannot overwrite trusted edition facts or cover', () => {
   const trusted = emptyBookMetadata('9781646516544');
+  trusted.bookType = 'Manga';
   trusted.title = 'Blue Lock 1'; trusted.authors = ['Muneyuki Kaneshiro'];
   trusted.publisher = 'Kodansha Comics'; trusted.coverUrls = ['https://trusted.example/cover.jpg'];
   const manga = emptyBookMetadata('9781646516544');
+  manga.bookType = 'Manga';
   manga.title = 'Wrong title'; manga.authors = ['Wrong author']; manga.publisher = 'Wrong publisher';
   manga.coverUrls = ['https://untrusted.example/cover.jpg']; manga.genres = ['Sports']; manga.themes = ['Soccer'];
   manga.description = 'High school strikers enter an intensive program to compete for a place on Japanâ€™s national team.';
@@ -162,8 +164,10 @@ test('manga enrichment cannot overwrite trusted edition facts or cover', () => {
 test('manga enrichment moves translation credits out of the creator field', () => {
   const edition = emptyBookMetadata('9781974709939');
   edition.title = 'Chainsaw Man, Vol. 1';
+  edition.bookType = 'Manga';
   edition.authors = ['Amanda Haley (Translator)', 'Sabrina Heep (Letterer)'];
   const matched = emptyBookMetadata('9781974709939');
+  matched.bookType = 'Manga';
   matched.authors = ['Tatsuki Fujimoto'];
   const result = mergeMangaEnrichment(edition, matched);
   assert.deepEqual(result.authors, ['Tatsuki Fujimoto']);
@@ -175,8 +179,10 @@ test('matched English manga metadata can replace Japanese-script creator and ser
   edition.title = 'Demon slayer: Kimetsu no yaiba, Volume 1';
   edition.series = 'Demon slayer: Kimetsu no yaiba';
   edition.volume = '1';
+  edition.bookType = 'Manga';
   edition.authors = ['吾峠呼世晴'];
   const matched = emptyBookMetadata('9781974709939');
+  matched.bookType = 'Manga';
   matched.series = 'Demon Slayer: Kimetsu no Yaiba';
   matched.authors = ['Koyoharu Gotouge'];
   const enriched = mergeMangaEnrichment(edition, matched);
@@ -189,4 +195,24 @@ test('Jikan creator credits in surname-first form become readable without transl
   const matched = jikanAdapter({ authors: [{ name: 'Gotouge, Koyoharu', type: 'Story & Art' }] }, emptyBookMetadata('9781974709939'));
   assert.deepEqual(matched.authors, ['Koyoharu Gotouge']);
   assert.deepEqual(matched.contributors, ['Koyoharu Gotouge (Story & Art)']);
+});
+
+
+test('adaptation conflicts cannot contaminate novel creators, aliases, genres or synopsis', () => {
+  const novel = emptyBookMetadata('9781975301118'); novel.bookType = 'Light Novel'; novel.authors = ['Verified Writer'];
+  const manga = emptyBookMetadata(novel.isbn13); manga.bookType = 'Manga'; manga.authors = ['Adaptation Artist']; manga.contributors = ['Adaptation Artist (Art)']; manga.originalTitle = 'Wrong adaptation'; manga.description = 'Wrong synopsis'; manga.genres = ['Action'];
+  assert.deepEqual(mergeMangaEnrichment(novel, manga), novel);
+  const unknown = emptyBookMetadata(novel.isbn13);
+  assert.deepEqual(mergeMangaEnrichment(unknown, manga), unknown);
+});
+test('series enrichment never fills an unverified volume number', () => {
+  const novel = emptyBookMetadata('9781975301118'); novel.bookType = 'Light Novel';
+  const series = {...novel, volume:'99', originalTitle:'Verified original', romanizedTitle:'Verified romanization'};
+  const merged = mergeMangaEnrichment(novel, series);
+  assert.equal(merged.volume, ''); assert.equal(merged.originalTitle, series.originalTitle);
+});
+
+test('material labels leave the display title without removing meaningful subtitles', () => {
+ const edition=emptyBookMetadata('9781975301118'); edition.bookType='Light Novel'; edition.title='A Future Story (Light Novel) 2'; edition.series='A Future Story (Light Novel)'; edition.volume='2';
+ const form=toFormMetadata(edition); assert.equal(form.title,'A Future Story, Vol. 2'); assert.equal(form.series_name,'A Future Story'); assert.equal(form.book_type,'Light Novel');
 });

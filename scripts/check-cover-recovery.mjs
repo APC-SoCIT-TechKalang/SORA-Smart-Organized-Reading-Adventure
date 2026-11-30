@@ -3,7 +3,7 @@ import { catalogProviderFetch } from '../apps/admin-dashboard/lib/catalog-provid
 import { openLibraryAdapter, sameIsbn, validateCoverUrl } from '../apps/admin-dashboard/app/api/catalog/lookup/metadata.ts';
 import { archiveEdition } from '../apps/admin-dashboard/app/api/catalog/lookup/archive-provider.ts';
 
-const isbns = ['9781646516544','9781646516551','9781646516568','9781646516575','9781646516629','9780316371247','9780316315302'];
+const isbns = process.argv.length > 2 ? process.argv.slice(2) : ['9781646516544','9781646516551','9781646516568','9781646516575','9781646516629','9780316371247','9780316315302'];
 let metadataCount = 0, coverCount = 0;
 for (const isbn of isbns) {
   let title = '', covers = [];

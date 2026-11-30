@@ -21,7 +21,6 @@ import {
   mangaSearchTitle,
   mergeMangaEnrichment,
   mergeMetadata,
-  normalizeIsbn,
   openLibraryAdapter,
   professionalSynopsis,
   resolveEditionIdentity,
@@ -30,8 +29,8 @@ import {
   normalizeGenreLabels,
   isMetadataIdentifier,
   parseEditionTitle,
-  suggestedAgeRating,
   sameIsbn,
+  sameAdaptation,
   titleMatches,
   toFormMetadata,
   validIsbn,
@@ -267,7 +266,7 @@ async function aniList(
       title.native,
       ...(Array.isArray(item.synonyms) ? item.synonyms : []),
     ].map(String);
-    return titleMatches(search, candidates);
+    return titleMatches(search, candidates) && sameAdaptation(base, aniListAdapter(item, base));
   });
   return {
     metadata: media ? aniListAdapter(media, base) : null,
@@ -302,7 +301,7 @@ async function jikan(
       item.title_japanese,
       ...titleObjects.map((title) => title.title),
     ].map(String);
-    return titleMatches(search, candidates);
+    return titleMatches(search, candidates) && sameAdaptation(base, jikanAdapter(item, base));
   });
   return {
     metadata: manga ? jikanAdapter(manga, base) : null,
@@ -655,7 +654,7 @@ export function applyAiSuggestions(metadata: FormMetadata, enrichment: GeminiEnr
       (choices.titles.includes(proposedTitle) || titleMatches(proposedTitle, choices.titles) || (!metadata.title && enrichment.confidence !== "low"))) { metadata.title = proposedTitle; applied.push("title"); }
   const proposedAuthor = enrichment.display_author.trim();
   if (proposedAuthor && reasonable(proposedAuthor) && proposedAuthor !== metadata.author &&
-      (choices.authors.includes(proposedAuthor) || enrichment.confidence !== "low" && (!metadata.author || hasJapaneseCharacters(metadata.author) || /\b(?:translator|editor|letterer|typesetter)\b/i.test(metadata.author)) || enrichment.confidence === "high")) { metadata.author = proposedAuthor; applied.push("author"); }
+      (choices.authors.includes(proposedAuthor) || enrichment.confidence !== "low" && (!metadata.author || hasJapaneseCharacters(metadata.author) || /\b(?:translator|editor|letterer|typesetter)\b/i.test(metadata.author)))) { metadata.author = proposedAuthor; applied.push("author"); }
   const proposedSeries = enrichment.display_series.trim();
   const editionTitle = choices.titles.join(" ").toLocaleLowerCase();
   if (proposedSeries && reasonable(proposedSeries) && proposedSeries !== metadata.series_name &&
@@ -667,10 +666,9 @@ export function applyAiSuggestions(metadata: FormMetadata, enrichment: GeminiEnr
       choices.titles.some(title => parseEditionTitle(title).volume === proposedVolume)) {
     metadata.volume_number = proposedVolume; applied.push("volume_number");
   }
-  if (metadata.book_type !== enrichment.book_type && enrichment.confidence !== "low" && ["Manga", "Light Novel", "Adult Manga", "Comic"].includes(enrichment.book_type) && (metadata.book_type === "Other" || enrichment.confidence === "high")) {
+  if (metadata.book_type !== enrichment.book_type && enrichment.confidence !== "low" && ["Manga", "Light Novel", "Adult Manga", "Comic"].includes(enrichment.book_type) && metadata.book_type === "Other") {
     metadata.book_type = enrichment.book_type; applied.push("book_type");
   }
-  if (!metadata.age_rating && enrichment.age_rating.trim()) { metadata.age_rating = enrichment.age_rating.trim(); applied.push("age_rating"); }
   if (!metadata.demographic && enrichment.demographic.trim()) { metadata.demographic = enrichment.demographic.trim(); applied.push("demographic"); }
   const englishThemes = cleanLabels(enrichment.themes.split(",")).join(", ");
   const englishGenres = normalizeGenreLabels(enrichment.genres).join(", ");
@@ -928,6 +926,7 @@ export async function POST(request: NextRequest) {
         .select(
           "title,author,contributors,series_name,format,publisher,imprint,book_type,demographic,themes,age_rating,book_genres(genre)",
         )
+        .eq("book_type", metadata.book_type)
         .ilike("series_name", metadata.series_name)
         .order("book_id", { ascending: false })
         .limit(1)
@@ -938,7 +937,8 @@ export async function POST(request: NextRequest) {
           .select(
             "title,author,contributors,series_name,format,publisher,imprint,book_type,demographic,themes,age_rating,book_genres(genre)",
           )
-          .ilike("title", `${metadata.series_name}%`)
+          .eq("book_type", metadata.book_type)
+          .ilike("series_name", metadata.series_name)
           .order("book_id", { ascending: false })
           .limit(1)
           .maybeSingle();
@@ -973,7 +973,8 @@ export async function POST(request: NextRequest) {
     if (metadata.series_name && replacementSchema) {
       const { data: template, error: templateError } = await replacementClient
         .from("books")
-        .select("title,series_name,book_type,book_genre,authors(author_firstname,author_lastname)")
+        .select("title,series_name,original_title,romanized_title,themes,demographic,book_type,book_genre,authors(author_firstname,author_lastname)")
+        .eq("book_type", metadata.book_type)
         .ilike("series_name", metadata.series_name)
         .order("book_id", { ascending: false })
         .limit(1)
@@ -981,6 +982,10 @@ export async function POST(request: NextRequest) {
       if (templateError) throw templateError;
       if (template) {
         inheritedFrom = template.title;
+        metadata.original_title ||= template.original_title || "";
+        metadata.romanized_title ||= template.romanized_title || "";
+        metadata.themes ||= template.themes || "";
+        metadata.demographic ||= template.demographic || "";
         const creator = Array.isArray(template.authors) ? template.authors[0] : template.authors;
         const verifiedAuthor = creator ? `${creator.author_firstname ?? ""} ${creator.author_lastname ?? ""}`.trim() : "";
         if ((!metadata.author || hasJapaneseCharacters(metadata.author)) && verifiedAuthor && !hasJapaneseCharacters(verifiedAuthor)) metadata.author = verifiedAuthor;
@@ -1040,14 +1045,7 @@ export async function POST(request: NextRequest) {
     metadata.genres = normalizeGenreLabels(metadata.genres, 10, [metadata.title, metadata.series_name]).join(", ");
     metadata.title = standardCatalogTitle(metadata.title, metadata.series_name, metadata.volume_number, metadata.book_type);
     metadata.age_rating = numericAgeRating(metadata.age_rating);
-    let ageRatingSuggested = false;
-    if (!metadata.age_rating) {
-      metadata.age_rating = suggestedAgeRating(normalized);
-      ageRatingSuggested = Boolean(metadata.age_rating);
-      if (ageRatingSuggested) fieldSources.age_rating = "Audience classification suggestion â€” review required";
-    }
-
-    // Validate covers before calculating review fields. A provider placeholder
+// Validate covers before calculating review fields. A provider placeholder
     // must be treated as missing, so the UI can offer title search or upload.
     let coverCandidates = await validatedCoverUrls([...normalized.coverUrls,
       `https://images.randomhouse.com/cover/${canonicalIsbn}`,
@@ -1082,10 +1080,10 @@ export async function POST(request: NextRequest) {
       ...(metadata.series_name && !metadata.volume_number ? ["volume"] : []),
       ...(metadata.volume_number && !metadata.series_name ? ["series"] : []),
       ...untranslatedFields.map(key => formFieldNames[key] || key),
+      ...(!metadata.description ? ["synopsis"] : []),
       ...(initialIdentity.volumeConflict ? ["conflicting volume"] : []),
       ...aiFields.filter(key => ["title", "author", "series_name", "volume_number", "book_type", "genres", "age_rating"].includes(key)).map(key => formFieldNames[key] || key.replace("_", " ")),
     ];
-    if (ageRatingSuggested) reviewFields.push("age rating");
     const warnings = ["Review edition-specific details before saving."];
     if (initialIdentity.volumeConflict) warnings.push("Exact-ISBN sources disagree on the volume number. Check the printed book and enter it manually.");
     if (!metadata.title) warnings.push("An official English edition title could not be verified. Enter it from the printed book before saving.");
