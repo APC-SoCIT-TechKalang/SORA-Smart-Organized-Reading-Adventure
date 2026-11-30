@@ -21,6 +21,7 @@ import { updateCatalogIdentity } from "../../lib/catalog-title";
 import { normalizeAgeRating } from "../../lib/age-rating";
 import { normalizeGenreLabels } from "../../../../shared/catalog-genres";
 import { AgeRatingSelect } from "./AgeRatingSelect";
+import { ArchivedEditionNotice } from "./ArchivedEditionNotice";
 import { SeriesSelector } from "./SeriesSelector";
 import { LookupActivity } from "./LookupActivity";
 
@@ -59,6 +60,7 @@ const initial = {
 };
 type FormKey = keyof typeof initial;
 type LookupResponse = {
+  archived?: boolean;
   source: "catalog" | "isbn";
   existingBookId: number | null;
   warnings: string[];
@@ -104,6 +106,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
   const [lookupSource, setLookupSource] = useState<"catalog" | "isbn" | null>(
     null,
   );
+  const [archived, setArchived] = useState(false);
   const [existingBookId, setExistingBookId] = useState<number | null>(null);
   const [titleQuery, setTitleQuery] = useState("");
   const [titleCandidates, setTitleCandidates] = useState<TitleCandidate[]>([]);
@@ -167,6 +170,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
     setTitleCandidates([]);
     setTitleSearchMessage("");
     setExistingBookId(null);
+    setArchived(false);
     setLookupSource(null);
     setLookupMessage("");
     setLookupWarnings([]);
@@ -265,6 +269,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
         setCoverFailed(false);
       }
       setExistingBookId(result.existingBookId);
+      setArchived(!!result.archived);
       setLookupSource(result.source);
       setLookupWarnings([...(lookupNumber !== form.isbn ? [`Check the completed ISBN against the book: ${lookupNumber}.`] : []), ...(result.warnings || []).filter(warning => /conflict|omnibus/i.test(warning))]);
       setLookupSources(result.sources || []);
@@ -439,6 +444,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (submitting) return;
+    if (archived) { setSubmitError("Restore the archived edition before adding a physical copy."); return; }
     setShowErrors(true);
     if (!formValid) {
       setSubmitError("Check the highlighted required fields and enter a valid ISBN before saving.");
@@ -685,6 +691,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
             </div>
             {lookingUp && <LookupActivity />}
             {form.isbn && !validIsbn(completeIsbn(form.isbn)) && <p className="mt-2 text-[10px] font-semibold text-red-700">Invalid ISBN checksum.</p>}
+            {archived && existingBookId && <ArchivedEditionNotice bookId={existingBookId} onRestored={()=>setArchived(false)} />}
             {lookupMessage && !lookupSource && (
               <p
                 role="alert"

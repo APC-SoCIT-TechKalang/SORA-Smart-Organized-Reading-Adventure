@@ -8,6 +8,7 @@ import { updateCatalogIdentity } from "../../lib/catalog-title";
 import { normalizeAgeRating } from "../../lib/age-rating";
 import type { Shelf } from "./dashboard-data";
 import { AgeRatingSelect } from "./AgeRatingSelect";
+import { ArchivedEditionNotice } from "./ArchivedEditionNotice";
 import { SeriesSelector } from "./SeriesSelector";
 import { printBookLabels, type BookLabel } from "./BookBarcodeLabels";
 import { LookupActivity } from "./LookupActivity";
@@ -15,14 +16,14 @@ import { ConfirmRemoval } from "./ConfirmRemoval";
 import { bookImportTemplate, bulkRowError, catalogGenreSummary, cleanBookGenres, emptyBulkRow, expandBookQuantities, fillRepeatedBooks, normalizeBookIsbn, parseBookBatch, removeQueuedRows, validBookIsbn, type BulkBookRow } from "./book-batch";
 
 type Mode = "collection" | "new";
-type ExistingBook = { book_id:number; isbn:string; title:string; book_genre:string|null; book_type:string; age_rating:number; coverimage_url:string|null; archived_at:string|null; authors:{author_firstname:string;author_lastname:string}|null };
-type LookupResponse = { existingBookId?:number|null; error?:string; metadata?:Record<string,string>; coverCandidates?:string[]; reviewFields?:string[] };
+type ExistingBook = { series_name?:string|null; volume_number?:number|null; book_id:number; isbn:string; title:string; book_genre:string|null; book_type:string; age_rating:number; coverimage_url:string|null; archived_at:string|null; authors:{author_firstname:string;author_lastname:string}|null };
+type LookupResponse = { existingBookId?:number|null; error?:string; metadata?:Record<string,string>; coverCandidates?:string[]; reviewFields?:string[]; archived?:boolean };
 type Props = { data:{shelves:Shelf[]}; close:()=>void; run:(action:()=>PromiseLike<{error:unknown}>,success:string)=>Promise<boolean> };
 const field = "w-full rounded-xl border border-[#e5cda9] bg-[#fffdfa] px-3 py-2.5 text-sm text-[#54341f] outline-none placeholder:text-[#b39a86] focus:border-[#d28a2e] focus:ring-2 focus:ring-[#f4d58b]/50";
 const shelfName = (name:string) => name.match(/Shelf A\d+/i)?.[0] || name;
 
 function mergeImportedMetadata(row:BulkBookRow,found:BulkBookRow):BulkBookRow {
-  return {...row,title:found.title||row.title,author:found.author||row.author,original_title:found.original_title||row.original_title,romanized_title:found.romanized_title||row.romanized_title,contributors:found.contributors||row.contributors,series_name:found.series_name||row.series_name,volume_number:found.volume_number||row.volume_number,publisher:found.publisher||row.publisher,publication_date:found.publication_date||row.publication_date,imprint:found.imprint||row.imprint,genre:found.genre||row.genre,tags:found.tags||row.tags,demographic:found.demographic||row.demographic,description:found.description||row.description,book_type:found.book_type||row.book_type,age_rating:found.age_rating||row.age_rating,cover_image_url:found.cover_image_url||row.cover_image_url,coverCandidates:found.coverCandidates||row.coverCandidates,existingBookId:found.existingBookId,reviewReasons:found.reviewReasons,reviewed:false,metadataValidated:found.metadataValidated};
+  return {...row,title:found.title||row.title,author:found.author||row.author,original_title:found.original_title||row.original_title,romanized_title:found.romanized_title||row.romanized_title,contributors:found.contributors||row.contributors,series_name:found.series_name||row.series_name,volume_number:found.volume_number||row.volume_number,publisher:found.publisher||row.publisher,publication_date:found.publication_date||row.publication_date,imprint:found.imprint||row.imprint,genre:found.genre||row.genre,tags:found.tags||row.tags,demographic:found.demographic||row.demographic,description:found.description||row.description,book_type:found.book_type||row.book_type,age_rating:found.age_rating||row.age_rating,cover_image_url:found.cover_image_url||row.cover_image_url,coverCandidates:found.coverCandidates||row.coverCandidates,existingBookId:found.existingBookId,reviewReasons:found.reviewReasons,archived:found.archived,reviewed:false,metadataValidated:found.metadataValidated};
 }
 
 export function BulkAddBooks({ data, close, run }:Props) {
@@ -59,7 +60,7 @@ export function BulkAddBooks({ data, close, run }:Props) {
     if(!isbns.length){if(queueVersion.current===version)setRows(next);return;}
     const found:ExistingBook[]=[];
     for(let i=0;i<isbns.length;i+=100){
-      const result=await database().schema("sora_v2").from("books").select("book_id,isbn,title,book_genre,book_type,age_rating,coverimage_url,archived_at,authors(author_firstname,author_lastname)").in("isbn",isbns.slice(i,i+100));
+      const result=await database().schema("sora_v2").from("books").select("book_id,isbn,title,series_name,volume_number,book_genre,book_type,age_rating,coverimage_url,archived_at,authors(author_firstname,author_lastname)").in("isbn",isbns.slice(i,i+100));
       if(result.error)throw result.error;
       found.push(...result.data as unknown as ExistingBook[]);
     }
@@ -69,18 +70,24 @@ export function BulkAddBooks({ data, close, run }:Props) {
     if(queueVersion.current!==version)return;
     setRows(fillRepeatedBooks(next.map(row=>{
       const book=known.get(normalizeBookIsbn(row.isbn));
-      return book?{...row,existingBookId:book.book_id,title:book.title,author:book.authors?`${book.authors.author_firstname} ${book.authors.author_lastname}`:row.author,genre:book.book_genre??row.genre,book_type:book.book_type,age_rating:normalizeAgeRating(book.age_rating),cover_image_url:book.coverimage_url??row.cover_image_url,reviewReasons:[],reviewed:true,metadataValidated:true}:{...row,existingBookId:undefined};
+      return book?{...row,existingBookId:book.book_id,archived:!!book.archived_at,series_name:book.series_name||row.series_name,volume_number:book.volume_number==null?row.volume_number:String(book.volume_number),title:book.title,author:book.authors?`${book.authors.author_firstname} ${book.authors.author_lastname}`:row.author,genre:book.book_genre??row.genre,book_type:book.book_type,age_rating:normalizeAgeRating(book.age_rating),cover_image_url:book.coverimage_url??row.cover_image_url,reviewReasons:[],reviewed:true,metadataValidated:true}:{...row,existingBookId:undefined};
     })));
   };
 
   const loadText=async(text:string)=>{setError("");setBusy(true);const version=++queueVersion.current;try{await checkCatalog(parseBookBatch(text).map(row=>({...row,queueId:crypto.randomUUID()})),version);setVisibleCount(100);setSelectedIds([]);requestIds.current=[];importedLookups.current.clear();autoImportPaused.current=false;setLookupFailures({});}catch(cause){setError(cause instanceof Error?cause.message:"Could not read the import.");}finally{setBusy(false);}};
 
   const fetchIsbn=async(isbn:string,token:string,quantity=1,forceAi=false):Promise<BulkBookRow>=>{
-    const response=await fetch("/api/catalog/lookup",{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`},body:JSON.stringify({isbn,useAi:true,forceAi})});
+    let response:Response;
+    for(let attempt=0;;attempt++){
+      response=await fetch("/api/catalog/lookup",{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`},body:JSON.stringify({isbn,useAi:true,forceAi})});
+      if(attempt>=1||![429,502,503,504].includes(response.status))break;
+      await response.body?.cancel();
+      await new Promise(resolve=>setTimeout(resolve,1000+Math.random()*500));
+    }
     const result=await response.json() as LookupResponse;
     if(!response.ok)throw new Error(result.error||"No metadata was found.");
     const meta=result.metadata||{};
-    return {...emptyBulkRow(),isbn,quantity,title:meta.title||"",author:meta.author||"",original_title:meta.original_title||"",romanized_title:meta.romanized_title||"",contributors:meta.contributors||"",series_name:meta.series_name||"",volume_number:meta.volume_number||"",publisher:meta.publisher||"",publication_date:meta.publication_date||"",imprint:meta.imprint||"",genre:cleanBookGenres(meta.genres||meta.genre||"").join(", "),tags:meta.themes||"",demographic:meta.demographic||"",description:meta.description||"",format:meta.format||"Physical",book_type:meta.book_type||"",age_rating:normalizeAgeRating(meta.age_rating),shelf_location:shelves[0]||"",cover_image_url:result.coverCandidates?.[0]||meta.cover_image_url,coverCandidates:result.coverCandidates,existingBookId:result.existingBookId??undefined,reviewReasons:result.reviewFields||[],reviewed:false,metadataValidated:!(result.reviewFields||[]).length};
+    return {...emptyBulkRow(),isbn,quantity,title:meta.title||"",author:meta.author||"",original_title:meta.original_title||"",romanized_title:meta.romanized_title||"",contributors:meta.contributors||"",series_name:meta.series_name||"",volume_number:meta.volume_number||"",publisher:meta.publisher||"",publication_date:meta.publication_date||"",imprint:meta.imprint||"",genre:cleanBookGenres(meta.genres||meta.genre||"").join(", "),tags:meta.themes||"",demographic:meta.demographic||"",description:meta.description||"",format:meta.format||"Physical",book_type:meta.book_type||"",age_rating:normalizeAgeRating(meta.age_rating),shelf_location:shelves[0]||"",cover_image_url:result.coverCandidates?.[0]||meta.cover_image_url,coverCandidates:result.coverCandidates,existingBookId:result.existingBookId??undefined,archived:result.archived,reviewReasons:result.reviewFields||[],reviewed:false,metadataValidated:!(result.reviewFields||[]).length};
   };
 
   const lookup=async()=>{
@@ -145,7 +152,7 @@ export function BulkAddBooks({ data, close, run }:Props) {
   const enrichImported=async(reprocess=false)=>{
     if(busy)return;
     requestIds.current=[];
-    const isbns=[...new Set(rows.filter(row=>!row.existingBookId&&validBookIsbn(row.isbn)&&(!reprocess||Boolean(row.reviewReasons?.length)||!row.title||!row.author||!row.genre||!row.book_type)).map(row=>normalizeBookIsbn(row.isbn)))].filter(isbn=>reprocess||!importedLookups.current.has(isbn)).slice(0,100);
+    const isbns=[...new Set(rows.filter(row=>!row.existingBookId&&validBookIsbn(row.isbn)&&(!reprocess||Boolean(row.reviewReasons?.length)||!row.title||!row.author||!row.genre||!row.book_type||!row.cover_image_url)).map(row=>normalizeBookIsbn(row.isbn)))].filter(isbn=>reprocess||!importedLookups.current.has(isbn)).slice(0,100);
     if(!isbns.length){setError("All valid new ISBNs in this import have been checked.");return;}
     setError("");setBusy(true);setPendingIsbns(isbns);setCompletedLookups(0);
     try{
@@ -173,7 +180,7 @@ export function BulkAddBooks({ data, close, run }:Props) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[mode,busy,rows,importRemaining]);
 
-  const edit=(index:number,key:keyof BulkBookRow,value:string|number)=>{requestIds.current=[];setRows(current=>current.map((row,i)=>i===index?{...updateCatalogIdentity(row,key,value),...(key==="isbn"?{existingBookId:undefined,reviewed:false}:{})}:row));};
+  const edit=(index:number,key:keyof BulkBookRow,value:string|number|boolean)=>{requestIds.current=[];setRows(current=>current.map((row,i)=>i===index?{...updateCatalogIdentity(row,key,value),...(key==="isbn"?{existingBookId:undefined,reviewed:false}:{})}:row));};
   const splitCopy=(index:number)=>setRows(current=>{const source=current[index];if(!source)return current;requestIds.current=[];const copy={...source,queueId:crypto.randomUUID(),quantity:1,shelf_location:""};return source.quantity===1?[...current.slice(0,index+1),copy,...current.slice(index+1)]:current.flatMap((row,i)=>i===index?[{...row,quantity:row.quantity-1},copy]:[row]);});
 
   const submit=async()=>{
@@ -236,7 +243,7 @@ function ModeButton({active,onClick,children}:{active:boolean;onClick:()=>void;c
 function Stat({value,label,tone=""}:{value:number;label:string;tone?:string}){return <div><span className="block text-[11px] text-[#7c6049]">{label}</span><b className={`mt-1 block text-base font-semibold ${tone}`}>{value}</b></div>}
 function Success({labels,close}:{labels:BookLabel[];close:()=>void}){return <div className="mt-4 space-y-3"><div className="rounded-xl border border-[#a7cfb8] bg-[#eef9f2] p-3"><h3 className="font-serif text-lg font-bold text-[#39624b]">Registration complete</h3><p className="mt-1 text-xs text-[#627466]">Saved {labels.length} physical copies. Each copy has its own unique barcode.</p></div><div className="max-h-64 overflow-y-auto rounded-xl border border-[#ead3b2] bg-[#fffdf8] p-3 text-xs">{labels.map(label=><p key={label.copy_id} className="border-b border-[#f0dfc7] py-2 last:border-0"><b>{label.title}</b> · Copy {label.copy_number} · {label.barcode}</p>)}</div><div className="flex gap-2"><button onClick={()=>printBookLabels(labels)} className="flex items-center gap-2 rounded-xl bg-[#b63f12] px-4 py-3 text-xs font-bold text-white"><Printer size={15}/>Print all copy barcodes</button><button onClick={close} className="rounded-xl border border-[#d5aa6c] bg-white px-4 py-3 text-xs font-bold">Done</button></div></div>}
 
-function QueueCard({row,index,shelves,showError,expanded,toggle,edit,selected,select,remove,split,lookupError,retry,confirmReview}:{row:BulkBookRow;index:number;shelves:string[];showError:boolean;expanded:boolean;toggle:()=>void;edit:(index:number,key:keyof BulkBookRow,value:string|number)=>void;selected:boolean;select:()=>void;remove:()=>void;split:()=>void;lookupError?:string;retry:()=>void;confirmReview:()=>void}){
+function QueueCard({row,index,shelves,showError,expanded,toggle,edit,selected,select,remove,split,lookupError,retry,confirmReview}:{row:BulkBookRow;index:number;shelves:string[];showError:boolean;expanded:boolean;toggle:()=>void;edit:(index:number,key:keyof BulkBookRow,value:string|number|boolean)=>void;selected:boolean;select:()=>void;remove:()=>void;split:()=>void;lookupError?:string;retry:()=>void;confirmReview:()=>void}){
   const issue=bulkRowError(row);
   const catalogLocked=!!row.existingBookId;
   return <article className={`border-b border-[#ead3b2] py-3 ${showError&&issue?"bg-[#fff1ec]":""}`}>
@@ -248,6 +255,7 @@ function QueueCard({row,index,shelves,showError,expanded,toggle,edit,selected,se
       <button aria-label={`Edit ${row.title||"item"}`} onClick={toggle} className="rounded-xl p-2 text-[#87583a] hover:bg-[#f4e6d3]"><Pencil size={14}/></button>
       <button type="button" aria-label={`Remove ${row.title||row.isbn} from queue`} onClick={remove} className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-rose-700 hover:bg-rose-50"><Trash2 size={15}/></button>
     </div>
+    {row.archived && row.existingBookId && <ArchivedEditionNotice bookId={row.existingBookId} onRestored={()=>edit(index,"archived",false)} />}
     {lookupError&&<div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-[#fff0e8] px-3 py-2 text-[11px] text-[#9a3515]"><span>{lookupError}</span><button type="button" onClick={retry} className="shrink-0 rounded-lg border border-[#cb8c68] px-2 py-1 font-bold focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#a83d12]">Retry</button></div>}
     {expanded&&<div className="mt-3 rounded-2xl border border-[#e5cda9] bg-[#fffdf8] p-4 shadow-sm">
       {row.reviewReasons?.length&&!row.reviewed?<div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#e8bd95] bg-[#fff3e8] p-3 text-xs"><span>Check {row.reviewReasons.join(", ")} against the printed book.</span><button type="button" onClick={confirmReview} className="rounded-lg bg-[#a83d12] px-3 py-2 font-bold text-white">Mark reviewed</button></div>:null}

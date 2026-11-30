@@ -2,6 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { bookImportTemplate, bulkRowError, catalogGenreSummary, cleanBookGenres, emptyBulkRow, expandBookQuantities, fillRepeatedBooks, normalizeBookIsbn, parseBookBatch, removeQueuedRows, validBookIsbn } from "../components/admin/book-batch.ts";
 
+test("archived editions retain metadata but cannot register copies before restoration", () => {
+  const row = { ...emptyBulkRow(), title: "Edition title", archived: true, existingBookId: 8,
+    isbn: "9781646516544", quantity: 2, cover_image_url: "https://example.com/edition.jpg" };
+  assert.match(bulkRowError(row), /Restore this archived edition/);
+  assert.equal(expandBookQuantities([row])[0].existingBookId, 8);
+  assert.equal(row.quantity, 2);
+  assert.equal(row.cover_image_url, "https://example.com/edition.jpg");
+});
+
 test("queue removal affects only selected pending registration rows and their counts", () => {
   const rows = [
     { ...emptyBulkRow(), queueId: "first", title: "Volume 1", quantity: 2, author: "A B", genre: "Sports", book_type: "Manga", age_rating: "13", shelf_location: "Shelf A1", isbn: "9781421587660" },

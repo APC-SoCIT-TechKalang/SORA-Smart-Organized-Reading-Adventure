@@ -60,6 +60,7 @@ type GeminiEnrichment = {
   confidence: "low" | "medium" | "high";
 };
 const enrichmentCache = new Map<string, { value: GeminiEnrichment; expires: number }>();
+const lookupWindows = new Map<string, { count: number; expires: number }>();
 
 const formFieldNames: Record<string, string> = {
   title: "title", author: "author", publisher: "publisher", imprint: "imprint",
@@ -696,7 +697,7 @@ export async function POST(request: NextRequest) {
     });
     const replacementSchema = process.env.NEXT_PUBLIC_SORA_SCHEMA !== "public";
     const replacementClient = client.schema("sora_v2");
-    const { error: userError } = await client.auth.getUser();
+    const { data: authenticated, error: userError } = await client.auth.getUser();
     if (userError)
       return NextResponse.json(
         { error: "Your staff session has expired." },
@@ -710,6 +711,15 @@ export async function POST(request: NextRequest) {
         { error: "Administrator access is required." },
         { status: 403 },
       );
+
+    const now = Date.now();
+    for (const [id, window] of lookupWindows) if (window.expires <= now) lookupWindows.delete(id);
+    const staffId = authenticated.user?.id;
+    if (!staffId) return NextResponse.json({ error: "Your staff session has expired." }, { status: 401 });
+    const window = lookupWindows.get(staffId) ?? { count: 0, expires: now + 60000 };
+    if (window.count >= 180) return NextResponse.json({ error: "Lookup limit reached. Pause briefly and retry the remaining books." }, { status: 429, headers: { "Retry-After": "60" } });
+    window.count += 1;
+    lookupWindows.set(staffId, window);
 
     const body = (await request.json()) as {
       isbn?: string;
@@ -763,7 +773,7 @@ export async function POST(request: NextRequest) {
 
     const existingQuery = replacementSchema
       ? await replacementClient.from("books")
-          .select("book_id,title,original_title,romanized_title,isbn,publisher,publication_date,imprint,book_type,age_rating,book_description,coverimage_url,book_genre,archived_at,authors(author_firstname,author_lastname)")
+          .select("book_id,title,original_title,romanized_title,series_name,volume_number,contributors,demographic,themes,isbn,publisher,publication_date,imprint,book_type,age_rating,book_description,coverimage_url,book_genre,archived_at,authors(author_firstname,author_lastname)")
           .eq("isbn", canonicalIsbn).maybeSingle()
       : await client
           .from("books")
@@ -775,8 +785,6 @@ export async function POST(request: NextRequest) {
     const { data: rawExisting, error: existingError } = existingQuery;
     const existing = rawExisting as Record<string, any> | null;
     if (existingError) throw existingError;
-    if (replacementSchema && existing?.archived_at)
-      return NextResponse.json({ error: "This ISBN is archived. Restore its volume in Book Management before registering more copies." }, { status: 409 });
     let existingMetadata: BookMetadata | null = null;
     const existingBookId = existing ? Number(existing.book_id) : null;
     if (existing) {
@@ -789,10 +797,18 @@ export async function POST(request: NextRequest) {
         ...toFormMetadata(emptyBookMetadata(canonicalIsbn)), ...existing,
         author: replacementAuthor ? `${replacementAuthor.author_firstname ?? ""} ${replacementAuthor.author_lastname ?? ""}`.trim() : "",
         description: (existing as { book_description?: string }).book_description ?? "",
+        volume_number: existing.volume_number == null ? "" : String(existing.volume_number),
+        age_rating: existing.age_rating == null ? "" : String(existing.age_rating),
         cover_image_url: (existing as { coverimage_url?: string }).coverimage_url ?? "",
         genres,
       } : { ...existing, genres, book_genres: undefined };
       existingMetadata = fromFormMetadata(storedForm);
+      if (replacementSchema && existing.archived_at) {
+        return NextResponse.json({ source: "catalog", existingBookId, archived: true,
+          metadata: toFormMetadata(existingMetadata), coverCandidates: existingMetadata.coverUrls,
+          warnings: ["Existing archived edition. Restore it before adding physical copies. Existing copy statuses are preserved."],
+          sources: ["Library catalog"], fieldSources: {}, aiFields: [], reviewFields: [], usable: true });
+      }
     }
 
     if (!replacementSchema) {

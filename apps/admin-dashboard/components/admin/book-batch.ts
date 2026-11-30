@@ -25,6 +25,7 @@ export type BulkBookRow = {
   quantity: number;
   cover_image_url?: string;
   coverCandidates?: string[];
+  archived?: boolean;
   condition_notes?: string;
   acquisition_date?: string;
   existingBookId?: number;
@@ -116,6 +117,7 @@ export function parseBookBatch(text: string): BulkBookRow[] {
 }
 
 export function bulkRowError(row: BulkBookRow) {
+  if (row.archived) return "Restore this archived edition or remove it from the queue before registration.";
   if (!validBookIsbn(row.isbn)) return "Enter a valid ISBN-10 or ISBN-13.";
   if (!Number.isInteger(row.quantity) || row.quantity < 1 || row.quantity > 100) return "Quantity must be between 1 and 100 copies per row.";
   if (!/^Shelf A[1-5]$/.test(row.shelf_location)) return "Select a shelf.";
