@@ -1,9 +1,20 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {recoverSeriesMetadata} from '../app/api/catalog/lookup/series-recovery.ts';
 import {publisherAdapter,yenPressAdapter,parseYenEditionIndex} from '../app/api/catalog/lookup/publisher-provider.ts';
-import {emptyBookMetadata,toFormMetadata} from '../app/api/catalog/lookup/metadata.ts';
+import {emptyBookMetadata,toFormMetadata,mergeMetadata,googleAdapter} from '../app/api/catalog/lookup/metadata.ts';
 import {applyAiSuggestions,parseEnrichment} from '../app/api/catalog/lookup/ai-enrichment.ts';
 const form=()=>({...toFormMetadata(emptyBookMetadata('9781642751376')),series_name:'Future Series',book_type:'Light Novel',title:'Future Series, Vol. 1',volume_number:'1',cover_image_url:'https://example.test/one.jpg'});
+test('exact publisher display title and credits survive lower-confidence metadata', () => {
+  const isbn = '9781642751376';
+  const html = '<h1 data-component="book-detail-meta-title">The Future Series, Vol. 2: Bright Days</h1><button data-isbn="' + isbn + '"></button><div data-component="book-detail-meta-author">Author <a>A Writer</a></div><div data-component="book-detail-meta-author">Illustrated by <a>An Artist</a></div><div data-component="book-detail-meta-author">Art <a>An Artist</a></div>';
+  const official = publisherAdapter(html, isbn)!;
+  const secondary = googleAdapter({ title: 'Future Series 2', authors: ['Other Writer'] }, isbn);
+  secondary.contributors = ['Other Artist (Illustrator)'];
+  const result = toFormMetadata(mergeMetadata(official, secondary));
+  assert.equal(result.title, 'The Future Series, Vol. 2: Bright Days');
+  assert.equal(result.author, 'A Writer');
+  assert.equal(result.contributors, 'An Artist (Illustrator)');
+});
 test('unanimous same adaptation recovers shared fields without altering edition details',()=>{const target=form();const before={...target};const peers=[{isbn:'other',series_name:'Future Series',book_type:'Light Novel',author:'A Writer',original_title:'??',romanized_title:'Gensaku',description:'Different volume',cover_image_url:'other',volume_number:'2'},{isbn:'third',series_name:'Future Series',book_type:'Light Novel',author:'A Writer'}];recoverSeriesMetadata(target,peers);assert.equal(target.author,'A Writer');assert.equal(target.original_title,'??');for(const k of ['title','isbn','volume_number','cover_image_url','description'] as const)assert.equal(target[k],before[k]);});
 test('manga, spin-offs and conflicting creator records cannot fill a novel writer',()=>{const target=form();recoverSeriesMetadata(target,[{book_type:'Manga',series_name:'Future Series',author:'Artist'},{book_type:'Light Novel',series_name:'Future Series Returns',author:'Other'}]);assert.equal(target.author,'');const result=recoverSeriesMetadata(target,[{book_type:'Light Novel',series_name:'Future Series',author:'First'},{book_type:'Light Novel',series_name:'Future Series',author:'Second'}]);assert.equal(target.author,'');assert.ok(result.conflicts.includes('author'));});
 test('publisher exact edition separates contributor roles and rejects generic or other ISBN pages',()=>{const html='<h1 data-component="book-detail-meta-title">Future Series (Light Novel) Vol. 2</h1><button data-isbn="9781642751376"></button><div data-component="book-detail-meta-author">Author <a>A Writer</a></div><div data-component="book-detail-meta-author">Illustrated by <a>An Artist</a></div>';const record=publisherAdapter(html,'9781642751376');assert.equal(record?.volume,'2');assert.equal(record?.bookType,'Light Novel');assert.deepEqual(record?.authors,['A Writer']);assert.deepEqual(record?.contributors,['An Artist (Illustrator)']);assert.equal(publisherAdapter(html,'9781642751390'),null);});

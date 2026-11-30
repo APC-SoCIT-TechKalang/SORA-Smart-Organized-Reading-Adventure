@@ -132,10 +132,10 @@ export function BulkAddBooks({ data, close, run }:Props) {
 
   const loadText=async(text:string)=>{setError("");setBusy(true);const version=++queueVersion.current;try{await checkCatalog(parseBookBatch(text).map(row=>({...row,queueId:crypto.randomUUID()})),version);setVisibleCount(100);setSelectedIds([]);requestIds.current=[];importedLookups.current.clear();autoImportPaused.current=false;setLookupFailures({});}catch(cause){setError(cause instanceof Error?cause.message:"Could not read the import.");}finally{setBusy(false);}};
 
-  const fetchIsbn=async(isbn:string,quantity=1,forceAi=false):Promise<BulkBookRow>=>{
+  const fetchIsbn=async(isbn:string,quantity=1):Promise<BulkBookRow>=>{
     let response:Response;
     for(let attempt=0;;attempt++){
-      response=await staffLookup({isbn,useAi:true,forceAi});
+      response=await staffLookup({isbn,useAi:true});
       if(attempt>=1||![429,502,503,504].includes(response.status))break;
       await response.body?.cancel();
       await new Promise(resolve=>setTimeout(resolve,1000+Math.random()*500));
@@ -145,7 +145,7 @@ export function BulkAddBooks({ data, close, run }:Props) {
     if(!response.ok)throw new Error(result.error||"No metadata was found.");
     setAuthRequired(false);
     const meta=result.metadata||{};
-    return {...emptyBulkRow(),isbn,quantity,title:meta.title||"",author:meta.author||"",original_title:meta.original_title||"",romanized_title:meta.romanized_title||"",alternative_titles:meta.alternative_titles||"",contributors:meta.contributors||"",series_name:meta.series_name||"",volume_number:meta.volume_number||"",publisher:meta.publisher||"",publication_date:meta.publication_date||"",imprint:meta.imprint||"",genre:cleanBookGenres(meta.genres||meta.genre||"").join(", "),tags:meta.themes||"",demographic:meta.demographic||"",description:meta.description||"",format:meta.format||"Physical",book_type:meta.book_type||"",age_rating:normalizeAgeRating(meta.age_rating),shelf_location:shelves[0]||"",cover_image_url:result.coverCandidates?.[0]||meta.cover_image_url,coverCandidates:result.coverCandidates,existingBookId:result.existingBookId??undefined,archived:result.archived,reviewReasons:result.reviewFields||[],reviewed:false,metadataValidated:!(result.reviewFields||[]).length};
+    return {...emptyBulkRow(),isbn,quantity,title:meta.title||"",author:meta.author||"",original_title:meta.original_title||"",romanized_title:meta.romanized_title||"",alternative_titles:meta.alternative_titles||"",contributors:meta.contributors||"",series_name:meta.series_name||"",volume_number:meta.volume_number||"",publisher:meta.publisher||"",publication_date:meta.publication_date||"",imprint:meta.imprint||"",genre:cleanBookGenres(meta.genres||meta.genre||"").join(", "),tags:meta.themes||"",demographic:meta.demographic||"",description:meta.description||"",format:meta.format === "Digital" ? "Digital" : meta.binding || meta.format || "Physical",book_type:meta.book_type||"",age_rating:normalizeAgeRating(meta.age_rating),shelf_location:shelves[0]||"",cover_image_url:result.coverCandidates?.[0]||meta.cover_image_url,coverCandidates:result.coverCandidates,existingBookId:result.existingBookId??undefined,archived:result.archived,reviewReasons:result.reviewFields||[],reviewed:false,metadataValidated:!(result.reviewFields||[]).length};
   };
 
   const lookup=async()=>{
@@ -205,7 +205,7 @@ export function BulkAddBooks({ data, close, run }:Props) {
     requestIds.current=[];
     setBusy(true);setPendingIsbns([isbn]);setCompletedLookups(0);
     try{
-      const row=await fetchIsbn(isbn,1,true);
+      const row=await fetchIsbn(isbn);
       setRows(current=>current.map(item=>normalizeBookIsbn(item.isbn)===isbn?mergeImportedMetadata(item,row):item));
       setLookupFailures(current=>{const next={...current};delete next[isbn];return next;});
     }catch(cause){handleAuthFailure(cause);setLookupFailures(current=>({...current,[isbn]:cause instanceof Error?cause.message:"Lookup failed"}));setRows(current=>current.map(item=>normalizeBookIsbn(item.isbn)===isbn?{...item,reviewReasons:[...new Set([...(item.reviewReasons||[]),"metadata lookup failed"])],reviewed:false,metadataValidated:false}:item));}
@@ -224,7 +224,7 @@ export function BulkAddBooks({ data, close, run }:Props) {
         while(!paused&&cursor<isbns.length){
           const isbn=isbns[cursor++];
           try{
-            const found=await fetchIsbn(isbn,1,reprocess);
+            const found=await fetchIsbn(isbn);
             setRows(current=>fillRepeatedBooks(current.map(row=>normalizeBookIsbn(row.isbn)===isbn?mergeImportedMetadata(row,found):row)));
             setLookupFailures(current=>{const next={...current};delete next[isbn];return next;});
           }catch(cause){if(handleAuthFailure(cause))paused=true;setLookupFailures(current=>({...current,[isbn]:cause instanceof Error?cause.message:"Lookup failed"}));setRows(current=>current.map(row=>normalizeBookIsbn(row.isbn)===isbn?{...row,reviewReasons:[...new Set([...(row.reviewReasons||[]),"metadata lookup failed"])],reviewed:false,metadataValidated:false}:row));}
@@ -317,7 +317,14 @@ function QueueCard({row,loading=false,index,shelves,showError,expanded,toggle,ed
     <div className="flex items-center gap-3">
       <input type="checkbox" checked={selected} onChange={select} aria-label={`Select ${row.title||row.isbn} for removal`} className="h-4 w-4 shrink-0 accent-[#a83d12]" />
       <QueueCover row={row} onLoaded={url=>edit(index,"cover_image_url",url)} />
-      <div className="min-w-0 flex-1"><p className="line-clamp-2 text-xs font-bold text-[#54341f]" title={row.title||row.isbn}>{row.title||`ISBN ${row.isbn}`}</p><p className="mt-1 line-clamp-2 text-[10px] text-[#856a55]">{row.author||"Metadata unavailable"}</p><p className={`mt-1 text-[10px] ${issue?"text-[#c45118]":"text-[#16855b]"}`}>{lookupError?"Lookup failed · Needs review":issue?"Needs review":"✓ Ready to register"}</p></div>
+      <div className="min-w-0 flex-1">
+        <p className="line-clamp-2 text-xs font-bold text-[#54341f]" title={row.title || row.isbn}>{row.title || row.isbn}</p>
+        {row.author && <p className="mt-1 line-clamp-2 text-[10px] text-[#856a55]">{row.author}</p>}
+        <p className="mt-1 break-words text-[10px] text-[#765640]">
+          {[row.book_type && row.book_type !== "Other" ? row.book_type : "", row.title ? row.format : "", row.isbn ? "ISBN " + row.isbn : ""].filter(Boolean).join(" \u00b7 ")}
+        </p>
+        <p className={`mt-1 text-[10px] ${issue || lookupError ? "text-[#a33b17]" : "text-[#16855b]"}`}>{lookupError ? "Lookup failed" : issue || "Ready to register"}</p>
+      </div>
       <div className="grid grid-cols-2 gap-4 text-center text-[10px]"><div><span className="block text-[#856a55]">Copies</span><b className="mt-1 block text-xs">{row.quantity}</b></div><div><span className="block text-[#856a55]">Shelf</span><b className="mt-1 block text-xs font-normal">{row.shelf_location||"Unassigned"}</b></div></div>
       <button aria-label={`Edit ${row.title||"item"}`} onClick={toggle} className="rounded-xl p-2 text-[#87583a] hover:bg-[#f4e6d3]"><Pencil size={14}/></button>
       <button type="button" aria-label={`Remove ${row.title||row.isbn} from queue`} onClick={remove} className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-rose-700 hover:bg-rose-50"><Trash2 size={15}/></button>
@@ -337,7 +344,7 @@ function QueueCard({row,loading=false,index,shelves,showError,expanded,toggle,ed
         <Input label="Contributors" value={row.contributors} disabled={catalogLocked} placeholder="Illustrator, translator, editor" onChange={value=>edit(index,"contributors",value)}/><Input label="Genres *" value={row.genre} disabled={catalogLocked} placeholder="Adventure, Fantasy" onChange={value=>edit(index,"genre",value)}/>
         <Input label="Themes" value={row.tags} disabled={catalogLocked} placeholder="Friendship, found family" onChange={value=>edit(index,"tags",value)}/><Input label="Demographic" value={row.demographic} disabled={catalogLocked} placeholder="e.g. Shonen" onChange={value=>edit(index,"demographic",value)}/>
         <label className="text-[10px] font-bold uppercase tracking-[.12em] text-[#765640]">Age rating *<AgeRatingSelect value={row.age_rating} disabled={catalogLocked} onChange={value=>edit(index,"age_rating",value)} className={`${field} mt-1 disabled:bg-[#f3eadf] disabled:text-[#9d8877]`} required/></label><label className="text-[10px] font-bold uppercase tracking-[.12em] text-[#765640]">Book type<select value={row.book_type} disabled={catalogLocked} onChange={event=>edit(index,"book_type",event.target.value)} className={`${field} mt-1`}><option value="">Select book type</option><option>Manga</option><option>Light Novel</option><option>Adult Manga</option></select></label>
-        <label className="text-[10px] font-bold uppercase tracking-[.12em] text-[#765640]">Format<select value={row.format} disabled={catalogLocked} onChange={event=>edit(index,"format",event.target.value)} className={`${field} mt-1`}><option>Physical</option></select></label><Input label="Cover image URL" value={row.cover_image_url||""} disabled={catalogLocked} onChange={value=>edit(index,"cover_image_url",value)}/>
+        <label className="text-[10px] font-bold uppercase tracking-[.12em] text-[#765640]">Format<select value={row.format} disabled={catalogLocked || row.format === "Digital"} onChange={event=>edit(index,"format",event.target.value)} className={`${field} mt-1`}><option>Physical</option><option>Paperback</option><option>Hardcover</option><option>Digital</option></select></label><Input label="Cover image URL" value={row.cover_image_url||""} disabled={catalogLocked} onChange={value=>edit(index,"cover_image_url",value)}/>
       </div>
       <Textarea label="Synopsis" value={row.description} disabled={catalogLocked} placeholder="Description shown on the book detail screen..." onChange={value=>edit(index,"description",value)}/>
       {!catalogLocked && <CoverFinder isbn={row.isbn} onSelect={url=>edit(index,"cover_image_url",url)} />}

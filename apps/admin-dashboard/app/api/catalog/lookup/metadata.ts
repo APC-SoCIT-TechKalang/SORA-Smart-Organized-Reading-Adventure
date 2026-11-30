@@ -6,6 +6,8 @@ export type BookMetadata = {
   isbn10: string;
   isbn13: string;
   title: string;
+  officialEdition?: boolean;
+  binding?: string;
   originalTitle: string;
   romanizedTitle: string;
   alternativeTitles?: string[];
@@ -29,6 +31,7 @@ export type BookMetadata = {
 
 export type FormMetadata = {
   title: string;
+  binding?: string;
   original_title: string;
   romanized_title: string;
   alternative_titles?: string;
@@ -181,7 +184,7 @@ export function resolveEditionIdentity(primary: BookMetadata, exactMatches: Book
   if (englishEdition && (!primary.title || hasJapaneseCharacters(primary.title))) {
     result.title = englishEdition.title;
     result.series = englishEdition.series || result.series;
-  } else if (englishSeries && !hasJapaneseCharacters(englishSeries) &&
+  } else if (!primary.officialEdition && englishSeries && !hasJapaneseCharacters(englishSeries) &&
     (hasJapaneseCharacters(result.title) || (romanizedSeries && titleMatches(result.series || result.title, [romanizedSeries]) && !titleMatches(result.series || result.title, [englishSeries])))) {
     const officialEdition = exactMatches.find(item =>
       !hasJapaneseCharacters(item.title) && item.title.toLocaleLowerCase().startsWith(englishSeries.toLocaleLowerCase()));
@@ -333,6 +336,10 @@ export function openLibraryAdapter(info: RecordValue, requestedIsbn: string, des
   result.authors = strings(info.author_name);
   result.publisher = [...strings(info.publisher), ...strings(info.publishers)][0] ?? "";
   result.publicationDate = typeof info.publish_date === "string" ? info.publish_date : strings(info.publish_date)[0] ?? String(info.first_publish_year ?? "");
+  const physicalFormat = String(info.physical_format ?? "").trim();
+  if (/\b(?:e-?book|electronic|digital|audiobook)\b/i.test(physicalFormat)) result.format = "Digital";
+  else if (/\b(?:paperback|softcover)\b/i.test(physicalFormat)) result.binding = "Paperback";
+  else if (/\b(?:hardcover|hardback)\b/i.test(physicalFormat)) result.binding = "Hardcover";
   result.genres = normalizeGenreLabels([...strings(info.subject), ...strings(info.subjects)]);
   result.description = cleanHtml(description);
   result.coverUrls = cleanUrls([
@@ -418,7 +425,10 @@ export function mergeMetadata(primary: BookMetadata, ...fallbacks: BookMetadata[
     if (result.bookType === "Light Novel" && ["Manga", "Comic", "Adult Manga"].includes(fallback.bookType) || fallback.bookType === "Light Novel" && ["Manga", "Comic", "Adult Manga"].includes(result.bookType)) continue;
     for (const key of scalarKeys) if (!result[key] && fallback[key]) (result[key] as string) = fallback[key] as string;
     if (!result.authors.length) result.authors = cleanLabels(fallback.authors);
-    result.contributors = cleanLabels([...result.contributors, ...fallback.contributors]);
+    if (!primary.officialEdition || !primary.contributors.length)
+      result.contributors = cleanLabels([...result.contributors, ...fallback.contributors]);
+    if (!primary.officialEdition && fallback.format === "Digital") result.format = "Digital";
+    if (!result.binding && !primary.officialEdition) result.binding = fallback.binding;
     if (fallback.alternativeTitles?.length) result.alternativeTitles = [...(result.alternativeTitles ?? []), ...fallback.alternativeTitles];
     result.genres = normalizeGenreLabels([...result.genres, ...fallback.genres]);
     result.themes = cleanLabels([...result.themes, ...fallback.themes]);
@@ -463,7 +473,8 @@ export function mergeMangaEnrichment(primary: BookMetadata, ...matches: BookMeta
     const role=(credit:string)=>credit.match(/\(([^()]*)\)$/)?.[1]?.toLowerCase().replace(/illustration|artist|art/g,'illustrator');
     const existingRoles=new Set(result.contributors.map(role));
     const sharedCredits=match.contributors.filter(credit=>/\((?:story|art|illustration|original creator|story & art)\)$/i.test(credit) && !existingRoles.has(role(credit)) && !(role(credit)==='story'&&result.authors.some(author=>credit.startsWith(author+' ('))));
-    result.contributors = cleanLabels([...result.contributors, ...sharedCredits]);
+    if (!primary.officialEdition || !primary.contributors.length)
+      result.contributors = cleanLabels([...result.contributors, ...sharedCredits]);
   }
   return result;
 }
@@ -510,11 +521,21 @@ export function normalizeContributorCredits(values: string[]) {
     if (!parts) return credit;
     return parts[1] + " (" + (roles[parts[2].toLowerCase()] ?? parts[2]) + ")";
   }).filter(credit => {
-    const key = credit.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+    const key = credit.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}()]+/gu, "");
     if (!credit || seen.has(key)) return false;
     seen.add(key);
     return true;
   }).slice(0, 24);
+}
+
+function uniqueCreatorNames(names: string[]) {
+  const seen = new Set<string>();
+  return names.map(name => name.trim()).filter(name => {
+    const key = name.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 export function normalizeAlternativeTitles(values: string[], excluded: string[] = []) {
@@ -531,13 +552,15 @@ export function toFormMetadata(metadata: BookMetadata): FormMetadata {
   const stripMaterial = (value: string) => value.replace(/\s*\(\s*(?:light novel|manga)\s*\)/gi, "").trim();
   const title = /Manga|Light Novel/.test(metadata.bookType) ? stripMaterial(metadata.title) : metadata.title;
   const series = /Manga|Light Novel/.test(metadata.bookType) ? stripMaterial(metadata.series) : metadata.series;
+  const [author = "", ...coAuthors] = uniqueCreatorNames(metadata.authors);
   return {
-    title: standardCatalogTitle(title, series, metadata.volume, metadata.bookType),
+    title: metadata.officialEdition ? metadata.title : standardCatalogTitle(title, series, metadata.volume, metadata.bookType),
+    binding: metadata.binding,
     original_title: metadata.originalTitle,
     romanized_title: metadata.romanizedTitle,
     alternative_titles: normalizeAlternativeTitles(metadata.alternativeTitles ?? [], [title, series, metadata.originalTitle, metadata.romanizedTitle]).join("; "),
-    author: metadata.authors[0] ?? "",
-    contributors: normalizeContributorCredits([...metadata.contributors, ...metadata.authors.slice(1)]).join(", "),
+    author,
+    contributors: normalizeContributorCredits([...metadata.contributors, ...coAuthors]).join(", "),
     series_name: series,
     volume_number: metadata.volume,
     isbn: metadata.isbn13,

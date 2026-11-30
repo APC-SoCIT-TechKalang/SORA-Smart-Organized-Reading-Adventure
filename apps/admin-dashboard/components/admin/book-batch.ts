@@ -121,8 +121,8 @@ export function parseBookBatch(text: string): BulkBookRow[] {
 }
 
 export function bulkRowError(row: BulkBookRow) {
+  if (/^(?:digital|ebook|e-book|audio(?:book)?)$/i.test(row.format.trim())) return "Digital edition. Scan the ISBN printed on the physical book.";
   if (row.archived) return "Restore this archived edition or remove it from the queue before registration.";
-  if (!row.existingBookId && row.format === "Digital") return "This ISBN identifies a digital edition. Enter the ISBN printed on the physical book.";
   if (!validBookIsbn(row.isbn)) return "Enter a valid ISBN-10 or ISBN-13.";
   if (!Number.isInteger(row.quantity) || row.quantity < 1 || row.quantity > 100) return "Quantity must be between 1 and 100 copies per row.";
   if (!/^Shelf A[1-5]$/.test(row.shelf_location)) return "Select a shelf.";
@@ -190,7 +190,7 @@ export function fillRepeatedBooks(rows: BulkBookRow[]) {
       volume_number: first.volume_number, publisher: first.publisher,
       publication_date: first.publication_date, imprint: first.imprint,
       tags: first.tags, demographic: first.demographic,
-      description: first.description, format: first.format,
+      description: first.description, format: row.format === "Digital" ? row.format : first.format,
       existingBookId: first.existingBookId,
     };
     if (isbn) firstByIsbn.set(isbn, row);

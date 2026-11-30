@@ -1,8 +1,9 @@
 import { aniList, jikan } from './series-providers';
-import { recoverPublisherEdition } from './publisher-provider';
+import { fetchYenEditionPaths, recoverPublisherEdition } from './publisher-provider';
 import { recoverSeriesMetadata } from './series-recovery';
 import { openRouter, parseEnrichment, applyAiSuggestions, type GeminiEnrichment } from './ai-enrichment';
 import { NextRequest, NextResponse } from "next/server";
+import { unstable_cache } from "next/cache";
 import { catalogProviderFetch } from "../../../../lib/catalog-provider-fetch";
 import { temporaryAuthFailure } from "../../../../lib/authenticated-request";
 import { archiveEdition } from "./archive-provider";
@@ -38,6 +39,8 @@ import {
 } from "./metadata";
 
 export const runtime = "nodejs";
+
+const loadPublisherIndex = unstable_cache(fetchYenEditionPaths, ["yen-press-isbn-paths-v1"], { revalidate: 86400 });
 
 type SourceResult = { metadata: BookMetadata | null; source: string; status: number; rejectedReason?: string };
 type TitleCandidate = {
@@ -97,11 +100,9 @@ async function googleBooks(isbn: string): Promise<SourceResult> {
   });
   if (!response.ok) return { metadata: null, source: "Google Books", status: response.status, rejectedReason: `HTTP ${response.status}` };
   const result = (await response.json()) as {
-    items?: Array<{ volumeInfo?: Record<string, unknown> }>;
+    items?: Array<{ volumeInfo?: Record<string, unknown>; saleInfo?: { isEbook?: boolean } }>;
   };
-  const info = result.items
-    ?.map((item) => item.volumeInfo)
-    .find((candidate) => {
+  const match = result.items?.find(({ volumeInfo: candidate }) => {
       const identifiers = Array.isArray(candidate?.industryIdentifiers)
         ? (candidate.industryIdentifiers as Array<{ identifier?: string }>)
         : [];
@@ -109,8 +110,12 @@ async function googleBooks(isbn: string): Promise<SourceResult> {
         sameIsbn(String(identifier.identifier ?? ""), isbn),
       );
     });
+  const info = match?.volumeInfo;
+  const metadata = info ? googleAdapter(info, isbn) : null;
+  if (metadata && match?.saleInfo?.isEbook && Array.isArray(info?.industryIdentifiers) &&
+      info.industryIdentifiers.every(identifier => sameIsbn(String(identifier.identifier ?? ""), isbn))) metadata.format = "Digital";
   return {
-    metadata: info ? googleAdapter(info, isbn) : null,
+    metadata,
     source: "Google Books", status: response.status,
     rejectedReason: info ? undefined : "No exact ISBN match",
   };
@@ -474,7 +479,7 @@ export async function POST(request: NextRequest) {
 
     const existingQuery = replacementSchema
       ? await replacementClient.from("books")
-          .select("book_id,title,original_title,romanized_title,alternative_titles,series_name,volume_number,contributors,demographic,themes,isbn,publisher,publication_date,imprint,book_type,age_rating,book_description,coverimage_url,book_genre,archived_at,authors(author_firstname,author_lastname)")
+          .select("book_id,title,original_title,romanized_title,alternative_titles,series_name,volume_number,contributors,demographic,themes,isbn,publisher,publication_date,imprint,format,book_type,age_rating,book_description,coverimage_url,book_genre,archived_at,authors(author_firstname,author_lastname)")
           .eq("isbn", canonicalIsbn).maybeSingle()
       : await client
           .from("books")
@@ -529,7 +534,11 @@ export async function POST(request: NextRequest) {
     const found: SourceResult[] = [];
     const attempts: Array<{ source: string; status: number; failed: boolean }> = [];
     const lookupProviders = [googleBooks, openLibrary];
-    const lookupResults = await Promise.allSettled(lookupProviders.map(lookup => lookup(canonicalIsbn)));
+    const publisherRequest = recoverPublisherEdition(canonicalIsbn, emptyBookMetadata(canonicalIsbn), loadPublisherIndex);
+    const [lookupResults, indexedPublisher] = await Promise.all([
+      Promise.allSettled(lookupProviders.map(lookup => lookup(canonicalIsbn))),
+      publisherRequest,
+    ]);
     for (const [index, outcome] of lookupResults.entries()) {
       if (outcome.status === "fulfilled") {
         const result = outcome.value;
@@ -538,16 +547,16 @@ export async function POST(request: NextRequest) {
         if (result.metadata) found.push(result);
       } else {
         attempts.push({ source: lookupProviders[index].name, status: 0, failed: true });
-        console.error("Catalog source failure", { isbn: canonicalIsbn, source: lookupProviders[index].name, reason: outcome.reason instanceof Error ? outcome.reason.message : "request failed" });
+        console.error("Catalog source failure", { isbn: canonicalIsbn, source: lookupProviders[index].name });
       }
     }
+    const publisherHint = found.find(result => /yen|j-novel/i.test(result.metadata?.publisher ?? ""))?.metadata;
+    const publisherMetadata = indexedPublisher ?? (publisherHint ? await recoverPublisherEdition(canonicalIsbn, publisherHint, loadPublisherIndex, false) : null);
+    if (publisherMetadata) found.unshift({ metadata: publisherMetadata, source: publisherMetadata.publisher || "Publisher distributor", status: 200 });
     if (!found.length && !existingMetadata) {
       const recovered = await archiveEdition(canonicalIsbn);
       if (recovered) found.push({ metadata: recovered, source: "Internet Archive", status: 200 });
     }
-    // Distributor evidence is exact-ISBN and supplies explicit writer/illustrator roles.
-    const publisherMetadata = await recoverPublisherEdition(canonicalIsbn, found[0]?.metadata ?? existingMetadata ?? emptyBookMetadata(canonicalIsbn));
-    if(publisherMetadata) found.unshift({metadata:publisherMetadata,source:"Publisher distributor",status:200});
     const failure = catalogFailure(attempts, found.length + (existingMetadata ? 1 : 0));
     if (failure) return NextResponse.json({ error: failure.error }, { status: failure.status });
     const primary = found[0]?.metadata ?? existingMetadata!;
@@ -604,6 +613,7 @@ export async function POST(request: NextRequest) {
     }
 
     const metadata = toFormMetadata(normalized);
+    if (existingMetadata?.format === "Digital") metadata.format = "Digital";
     if (hasJapaneseCharacters(metadata.title)) {
       metadata.original_title ||= metadata.title;
       metadata.title = "";
@@ -684,14 +694,14 @@ export async function POST(request: NextRequest) {
     let aiFields: Array<keyof FormMetadata> = [];
     let aiUnavailable = false;
     const verifiedChoices = {
-      titles: [...new Set([metadata.title, ...found.map(result => toFormMetadata(result.metadata!).title)].filter(value => value && !hasJapaneseCharacters(value)))],
-      authors: [...new Set([metadata.author, ...found.map(result => result.metadata!.authors.join(", ")), ...mangaEnrichments.map(result => result.metadata!.authors.join(", "))].filter(value => value && !hasJapaneseCharacters(value)))],
+      titles: publisherMetadata && !hasJapaneseCharacters(publisherMetadata.title) ? [publisherMetadata.title] : [...new Set([metadata.title, ...found.map(result => toFormMetadata(result.metadata!).title)].filter(value => value && !hasJapaneseCharacters(value)))],
+      authors: publisherMetadata?.authors.length ? publisherMetadata.authors.slice(0, 1) : [...new Set([metadata.author, ...found.map(result => result.metadata!.authors.join(", ")), ...mangaEnrichments.map(result => result.metadata!.authors.join(", "))].filter(value => value && !hasJapaneseCharacters(value)))],
       series: [...new Set([metadata.series_name, ...found.map(result => result.metadata!.series), ...mangaEnrichments.map(result => result.metadata!.series)].filter(value => value && !hasJapaneseCharacters(value)))],
     };
     metadata.genres = normalizeGenreLabels(metadata.genres).join(", ");
     const hasPremise = metadata.description.trim().length > 30;
     const needsAiCleanup = hasPremise && (!metadata.genres || !metadata.themes || synopsisNeedsEnglish(metadata.description));
-    if (body.useAi !== false && (needsAiCleanup || body.forceAi === true)) {
+    if (metadata.format !== "Digital" && body.useAi !== false && (needsAiCleanup || body.forceAi === true)) {
       try {
         let enrichment = await openRouter(metadata, verifiedChoices, body.forceAi === true);
         if (!enrichment && process.env.CATALOG_GEMINI_FALLBACK === "1") enrichment = await gemini(metadata);
@@ -724,7 +734,9 @@ export async function POST(request: NextRequest) {
     const untranslatedFields = (["contributors", "themes", "demographic"] as const).filter(key => hasJapaneseCharacters(metadata[key]));
     for (const key of untranslatedFields) metadata[key] = "";
     metadata.genres = normalizeGenreLabels(metadata.genres, 10, [metadata.title, metadata.series_name]).join(", ");
-    metadata.title = standardCatalogTitle(metadata.title, metadata.series_name, metadata.volume_number, metadata.book_type);
+    if (publisherMetadata?.title && !hasJapaneseCharacters(publisherMetadata.title)) metadata.title = publisherMetadata.title;
+    else metadata.title = standardCatalogTitle(metadata.title, metadata.series_name, metadata.volume_number, metadata.book_type);
+    if (publisherMetadata?.authors[0] && !hasJapaneseCharacters(publisherMetadata.authors[0])) metadata.author = publisherMetadata.authors[0];
     metadata.age_rating = numericAgeRating(metadata.age_rating);
 // Validate covers before calculating review fields. A provider placeholder
     // must be treated as missing, so the UI can offer title search or upload.
@@ -762,6 +774,7 @@ export async function POST(request: NextRequest) {
       ...(metadata.volume_number && !metadata.series_name ? ["series"] : []),
       ...untranslatedFields.map(key => formFieldNames[key] || key),
       ...(!metadata.description ? ["synopsis"] : []),
+      ...(["Other", ""].includes(metadata.book_type) ? ["material type"] : []),
       ...(initialIdentity.volumeConflict ? ["conflicting volume"] : []),
       ...aiFields.filter(key => ["title", "author", "series_name", "volume_number", "book_type", "genres", "age_rating"].includes(key)).map(key => formFieldNames[key] || key.replace("_", " ")),
     ];

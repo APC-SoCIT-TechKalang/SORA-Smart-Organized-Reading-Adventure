@@ -263,6 +263,10 @@ export function CompleteAddVolume({ data, close, run }: Props) {
             autoFilled.current.add(key);
           }
         }
+        if (result.metadata.format === "Digital") {
+          next.format = "Digital";
+          autoFilled.current.add("format");
+        }
         return next;
       });
       if (!manuallyEdited.current.has("cover_image_url") && !coverFile) {
@@ -449,6 +453,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (submitting) return;
+    if (form.format === "Digital") { setSubmitError("Scan the ISBN printed on the physical book. This edition is digital."); return; }
     if (archived) { setSubmitError("Restore the archived edition before adding a physical copy."); return; }
     setShowErrors(true);
     if (!formValid) {
@@ -509,7 +514,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
         }
         const genres = normalizeGenreLabels(form.genres);
         if (usesReplacementSchema) {
-          if (!existingBookId && form.format === "Digital") return { error: new Error("This ISBN identifies a digital edition. Enter the ISBN printed on the physical book.") };
+          if (form.format === "Digital") return { error: new Error("This ISBN identifies a digital edition. Enter the ISBN printed on the physical book.") };
           const creatorNames = form.author.split(",").map((name) => name.trim()).filter(Boolean);
           const authorParts = (creatorNames[0] ?? "").split(/\s+/).filter(Boolean);
           const authorFirst = authorParts.shift() ?? "";
@@ -977,6 +982,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
                 Format
                 <select
                   value={form.format}
+                  disabled={form.format === "Digital" && autoFilled.current.has("format")}
                   onChange={(event) => update("format", event.target.value)}
                   className={input}
                 >

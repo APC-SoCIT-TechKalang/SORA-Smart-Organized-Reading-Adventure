@@ -1,5 +1,5 @@
 import { catalogProviderFetch } from '../../../../lib/catalog-provider-fetch.ts';
-import { googleAdapter, cleanHtml, professionalSynopsis, normalizeGenreLabels, type BookMetadata } from './metadata.ts';
+import { googleAdapter, cleanHtml, professionalSynopsis, normalizeGenreLabels, normalizeContributorCredits, type BookMetadata } from './metadata.ts';
 const text=(s:string)=>cleanHtml(s).replace(/&#(\d+);/g,(_,n)=>String.fromCodePoint(Number(n))).replace(/&#x([a-f0-9]+);/gi,(_,n)=>String.fromCodePoint(parseInt(n,16))).replace(/&quot;/g,'"').replace(/&apos;|&#39;/g,"'").replace(/&amp;/g,'&').trim();
 export function publisherAdapter(html:string,isbn:string):BookMetadata|null {
  // A generic landing page, another edition or a search result is not ISBN evidence.
@@ -17,10 +17,13 @@ export function publisherAdapter(html:string,isbn:string):BookMetadata|null {
  const rawType = /\blight novel\b/i.test(title) ? 'Light Novel'
    : /\bmanga\b/i.test(title + ' ' + format) || categories.includes('Manga') ? 'Manga' : '';
  const record=googleAdapter({title:title.replace(/\s*\((?:light novel|manga)\)/gi,''),authors,description:meta('description')},isbn);
+ record.title=title; record.officialEdition=true;
  record.bookType=rawType||record.bookType;
  const component=(key:string)=>text(html.match(new RegExp('data-component="book-detail-meta-'+key+'"[^>]*>([\\s\\S]*?)<\\/[^>]+>','i'))?.[1]||'');
  record.publisher=component('division');record.publicationDate=component('onsale').replace(/^On sale\s*/i,'');
- if(/ebook|e-book|digital|audio/i.test(format))record.format='Digital';record.contributors=contributors;record.description=professionalSynopsis(meta('description'));
+ if(/ebook|e-book|digital|audio/i.test(format))record.format='Digital';
+ record.binding = /paperback/i.test(format) ? 'Paperback' : /hardcover|hardback/i.test(format) ? 'Hardcover' : undefined;
+ record.contributors=normalizeContributorCredits(contributors);record.description=professionalSynopsis(meta('description'));
  const cover=meta('og:image');if(/^https:\/\//.test(cover)&&cover.includes(isbn))record.coverUrls=[cover];
  return record;
 }
@@ -32,9 +35,14 @@ export function yenPressAdapter(html:string,isbn:string):BookMetadata|null {
  if(!new RegExp('ISBN<\\/span>\\s*<p[^>]*>'+isbn+'<\\/p>','i').test(html))return null;
  const raw=text(html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i)?.[1]||'');if(!raw)return null;
  const book=googleAdapter({title:raw.replace(/\s*\(light novel\)/gi,''),publisher:'Yen Press'},isbn);
+ book.title=raw; book.officialEdition=true;
  book.bookType=/light novel/i.test(raw)?'Light Novel':/\| Manga \|/i.test(text(html.match(/<title>([\s\S]*?)<\/title>/)?.[1]||''))?'Manga':book.bookType;
- for(const m of html.matchAll(/<p[^>]*>\s*(Author|Artist|Translated by):\s*<span>([^<]+)<\/span>/gi)){const name=text(m[2]);if(m[1].toLowerCase()==='author')book.authors.push(name);else book.contributors.push(name+' ('+(m[1].toLowerCase()==='artist'?'Illustrator':'Translator')+')');}
- book.authors=[...new Set(book.authors)];book.contributors=[...new Set(book.contributors)];
+ const roles: Record<string,string> = { artist: 'Illustrator', 'translated by': 'Translator', letterer: 'Letterer', editor: 'Editor' };
+ for(const m of html.matchAll(/<p[^>]*>\s*(Author|Artist|Translated by|Letterer|Editor):\s*<span>([^<]+)<\/span>/gi)){
+   const name=text(m[2]), role=m[1].toLowerCase();
+   if(role==='author')book.authors.push(name);else book.contributors.push(name+' ('+roles[role]+')');
+ }
+ book.authors=[...new Set(book.authors)];book.contributors=normalizeContributorCredits(book.contributors);
  book.description=professionalSynopsis(text(html.match(/class="content-heading-txt"[^>]*>[\s\S]*?<p[^>]*>([\s\S]*?)<\/p>/i)?.[1]||''));
  const details=html.match(/<section[^>]*class="book-details[^"]*"[^>]*>([\s\S]*?)<\/section>/i)?.[1]||'';
  // Yen publishes both ISBNs on one page. Use the panel that names this ISBN.
@@ -42,7 +50,14 @@ export function yenPressAdapter(html:string,isbn:string):BookMetadata|null {
  const panels = [...details.matchAll(/<!--\s*(Digital|Main)\s*-->([\s\S]*?)(?=<!--\s*(?:Digital|Main)\s*-->|$)/gi)];
  const panel = panels.find(match => isbnPattern.test(match[2]));
  if (panel?.[1].toLowerCase() === 'digital') book.format = 'Digital';
- book.genres=normalizeGenreLabels([...details.matchAll(/<a[^>]*href="\/genres\?[^"]*"[^>]*>([^<]+)<\/a>/gi)].map(m=>text(m[1])));
+ const editionDetails = panel?.[2] ?? (panels.length ? '' : details);
+ if (panel?.[1].toLowerCase() === 'main' && /\bPaperback\b/i.test(html)) book.binding = 'Paperback';
+ const detail = (label: string) => text(editionDetails.match(new RegExp(label + '<\\/span>\\s*<p[^>]*>([\\s\\S]*?)<\\/p>', 'i'))?.[1] ?? '');
+ const rating = detail('Age Rating');
+ book.ageRating = /\bolder teen\b/i.test(rating) ? '16' : /\bteen\b/i.test(rating) ? '13' : /\ball ages\b|\beveryone\b/i.test(rating) ? '0' : '';
+ book.publicationDate = detail('Release Date');
+ book.imprint = detail('Imprint');
+ book.genres=normalizeGenreLabels([...editionDetails.matchAll(/<a[^>]*href="\/genres\?[^"]*"[^>]*>([^<]+)<\/a>/gi)].map(m=>text(m[1])));
  book.coverUrls=[...html.matchAll(/data-src="(https:\/\/images\.yenpress\.com\/imgs\/[^"]+)"/g)].map(m=>text(m[1])).filter(u=>u.includes('/'+isbn+'.'));
  return book;
 }
@@ -59,15 +74,8 @@ export function parseYenEditionIndex(xml: string): Map<string, string> {
   return editions;
 }
 
-async function yenEditionIndex(): Promise<Map<string, string>> {
-  if (yenIndex && yenIndex.expires > Date.now()) return yenIndex.editions;
-  if (yenIndexRequest) return yenIndexRequest;
-  yenIndexRequest = (async () => {
-    try {
-      const response = await fetch(yenOrigin + '/sitemap.xml', {
-        signal: AbortSignal.timeout(9000), redirect: 'error',
-        cache: 'no-store',
-      });
+export async function fetchYenEditionPaths(): Promise<[string, string][]> {
+      const response = await catalogProviderFetch(yenOrigin + '/sitemap.xml', { redirect: 'error', timeoutMs: 9_000, cacheResponse: false });
       if (!response.ok || !response.body) throw new Error('Publisher index unavailable');
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
@@ -85,25 +93,28 @@ async function yenEditionIndex(): Promise<Map<string, string>> {
       }
       const editions = parseYenEditionIndex(xml + decoder.decode());
       if (!editions.size) throw new Error('Publisher index schema changed');
-      yenIndex = { editions, expires: Date.now() + indexTtl };
-      return editions;
-    } catch {
-      const editions = yenIndex?.editions ?? new Map<string, string>();
-      yenIndex = { editions, expires: Date.now() + 60_000 };
-      return editions;
-    }
-  })();
+      return [...editions].map(([isbn, url]) => [isbn, new URL(url).pathname]);
+}
+
+async function yenEditionIndex(load = fetchYenEditionPaths): Promise<Map<string, string>> {
+  if (yenIndex && yenIndex.expires > Date.now()) return yenIndex.editions;
+  if (yenIndexRequest) return yenIndexRequest;
+  yenIndexRequest = load().then(paths => {
+    const editions = new Map(paths.map(([isbn, path]) => [isbn, yenOrigin + path]));
+    yenIndex = { editions, expires: Date.now() + indexTtl };
+    return editions;
+  }).catch(() => yenIndex?.editions ?? new Map<string, string>());
   try { return await yenIndexRequest; }
   finally { yenIndexRequest = undefined; }
 }
 
-export async function recoverPublisherEdition(isbn: string, base: BookMetadata): Promise<BookMetadata | null> {
-  const distributor = await publisherEdition(isbn);
-  if (distributor) return distributor;
+export async function recoverPublisherEdition(isbn: string, base: BookMetadata, loadIndex = fetchYenEditionPaths, useDistributor = true): Promise<BookMetadata | null> {
+  const distributor = useDistributor ? publisherEdition(isbn) : Promise.resolve(null);
   const knownYen = /yen|j-novel/i.test(base.publisher);
-  if (base.publisher && base.title && !knownYen) return null;
+  if (base.publisher && base.title && !knownYen) return distributor;
 
-  const indexed = (await yenEditionIndex()).get(isbn);
+  const yen = (async () => {
+  const indexed = (await yenEditionIndex(loadIndex)).get(isbn);
   const candidates = indexed ? [indexed] : [];
   // Some alternate binding ISBNs appear only on the edition page.
   if (knownYen && base.title) {
@@ -111,7 +122,7 @@ export async function recoverPublisherEdition(isbn: string, base: BookMetadata):
     const editionSlug = slug.replace(/(-vol(?:ume)?-?\d+)(?:-.*)?$/, '$1');
     const withArticle = editionSlug.startsWith('the-') ? editionSlug : 'the-' + editionSlug;
     const suffix = base.bookType === 'Light Novel' ? 'light-novel' : 'manga';
-    if (slug) candidates.push(...[slug, editionSlug, withArticle, withArticle + '-' + suffix, editionSlug + '-' + suffix].map(part => yenOrigin + '/titles/' + isbn + '-' + part));
+    if (slug && !indexed) candidates.push(...[withArticle + '-' + suffix, slug].map(part => yenOrigin + '/titles/' + isbn + '-' + part));
   }
   for (const url of new Set(candidates)) {
     try {
@@ -122,4 +133,6 @@ export async function recoverPublisherEdition(isbn: string, base: BookMetadata):
     } catch { /* Continue with the remaining publisher candidates. */ }
   }
   return null;
+  })();
+  return (await distributor) ?? yen;
 }

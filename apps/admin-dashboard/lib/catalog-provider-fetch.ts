@@ -1,43 +1,82 @@
-// Per-instance controls; shared providers still enforce their own global quotas.
 const cache = new Map<string, { response: Response; expires: number }>();
 const pending = new Map<string, Promise<Response>>();
-const cooldown = new Map<string, number>();
-const nextSlot = new Map<string, number>();
-const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+const providers = new Map<string, { tail: Promise<void>; nextSlot: number; blockedUntil: number }>();
+const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+const transientStatuses = new Set([429, 500, 502, 503, 504]);
+const maxRetries = 2;
 
-export async function catalogProviderFetch(url: string | URL, init: RequestInit & { next?: { revalidate: number } } = {}): Promise<Response> {
-  const address = String(url), host = new URL(address).hostname;
-  const key = `${init.method || "GET"}:${address}:${typeof init.body === "string" ? init.body : ""}`;
+function retryAfterMs(value: string | null) {
+  if (!value) return undefined;
+  if (/^\d+$/.test(value)) return Number(value) * 1000;
+  const date = Date.parse(value);
+  return Number.isFinite(date) ? Math.max(0, date - Date.now()) : undefined;
+}
+
+// Limits apply per runtime instance. The provider's own quota is authoritative.
+export async function catalogProviderFetch(url: string | URL, init: RequestInit & {
+  next?: { revalidate: number }; timeoutMs?: number; cacheResponse?: boolean;
+} = {}): Promise<Response> {
+  const address = String(url);
+  const host = new URL(address).hostname;
+  const key = JSON.stringify([init.method ?? "GET", address, init.body ?? "", [...new Headers(init.headers)].sort(), init.redirect]);
   const now = Date.now();
   for (const [id, entry] of cache) if (entry.expires <= now) cache.delete(id);
   const hit = cache.get(key);
   if (hit) return hit.response.clone();
-  if ((cooldown.get(host) ?? 0) > now) return new Response(null, { status: 429 });
   const active = pending.get(key);
   if (active) return (await active).clone();
-  const request = (async () => {
-    const slot = Math.max(Date.now(), nextSlot.get(host) ?? 0);
-    nextSlot.set(host, slot + (/jikan|anilist/.test(host) ? 1000 : host.includes('openlibrary') ? 350 : 200));
-    await pause(Math.max(0, slot - Date.now()));
+
+  const provider = providers.get(host) ?? { tail: Promise.resolve(), nextSlot: 0, blockedUntil: 0 };
+  providers.set(host, provider);
+  const request = provider.tail.then(async () => {
+    const { next: _next, timeoutMs = 4_000, cacheResponse = true, ...options } = init;
+    const spacing = /jikan|anilist/.test(host) ? 1000 : host.includes("openlibrary") ? 500 : 200;
+    const deadline = now + 12_000;
     for (let attempt = 0; ; attempt++) {
-      const { next: _next, ...options } = init;
-      void _next;
-      const response = await fetch(address, { ...options, cache: 'no-store', signal: AbortSignal.timeout(8000) });
-      if (response.status === 429) {
-        const retry = response.headers.get('retry-after');
-        const seconds = retry && /^\d+$/.test(retry) ? Number(retry) : 60;
-        cooldown.set(host, Date.now() + Math.min(300, Math.max(10, seconds)) * 1000);
+      const backoff = 250 * 2 ** attempt + Math.random() * 100;
+      const slot = Math.max(Date.now(), provider.nextSlot, provider.blockedUntil);
+      if (slot > deadline || provider.blockedUntil - Date.now() > 2_000) {
+        const throttled = provider.blockedUntil > Date.now();
+        console.info("Catalog provider request skipped", { host, reason: throttled ? "retry-after" : "queue deadline" });
+        return new Response(null, { status: throttled ? 429 : 503 });
       }
-      if (attempt === 0 && [502, 503, 504].includes(response.status)) {
-        await response.body?.cancel(); await pause(400); continue;
+      await pause(slot - Date.now());
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return new Response(null, { status: 503 });
+      provider.nextSlot = Date.now() + spacing;
+      let response: Response;
+      try {
+        const timeout = AbortSignal.timeout(Math.min(timeoutMs, remaining));
+        const signal = options.signal ? AbortSignal.any([timeout, options.signal]) : timeout;
+        response = await fetch(address, { ...options, cache: "no-store", signal });
+      } catch {
+        if (options.signal?.aborted) throw options.signal.reason;
+        console.info("Catalog upstream transport failure", { host, attempt: attempt + 1 });
+        if (attempt >= maxRetries || Date.now() + backoff >= deadline) return new Response(null, { status: 503 });
+        await pause(backoff);
+        continue;
       }
-      if (response.ok) {
-        if (cache.size >= 500) cache.delete(cache.keys().next().value as string);
-        cache.set(key, { response: response.clone(), expires: Date.now() + 3600000 });
-      } else if (response.status === 404) cache.set(key, { response: response.clone(), expires: Date.now() + 60000 });
+      const retryAfter = retryAfterMs(response.headers.get("retry-after"));
+      if (transientStatuses.has(response.status)) {
+        console.info("Catalog upstream HTTP response", { host, status: response.status, attempt: attempt + 1, retryAfterMs: retryAfter });
+      }
+      const delay = Math.max(backoff, retryAfter ?? 0);
+      if (response.status === 429) provider.blockedUntil = Date.now() + delay;
+      if (transientStatuses.has(response.status) && attempt < maxRetries && delay <= 2_000 && Date.now() + delay < deadline) {
+        // Do not await cancellation of a body that may share an upstream stream.
+        void response.body?.cancel().catch(() => {});
+        await pause(delay);
+        continue;
+      }
+      if (cacheResponse && (response.ok || response.status === 404)) {
+        if (cache.size >= 500) cache.delete(cache.keys().next().value!);
+        cache.set(key, { response: response.clone(), expires: Date.now() + (response.ok ? 3_600_000 : 60_000) });
+      }
       return response;
     }
-  })();
+  });
+  provider.tail = request.then(() => {}, () => {});
   pending.set(key, request);
-  try { return (await request).clone(); } finally { pending.delete(key); }
+  try { return (await request).clone(); }
+  finally { pending.delete(key); }
 }
