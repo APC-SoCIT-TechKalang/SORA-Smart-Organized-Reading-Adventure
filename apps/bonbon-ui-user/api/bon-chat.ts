@@ -1,4 +1,4 @@
-import { normalizeGenreLabels } from '../../../shared/catalog-genres.ts';
+import { normalizeGenreLabels } from '../../../shared/catalog-genres.mjs';
 
 type RequestLike = { method?: string; body?: unknown; headers: Record<string, string | string[] | undefined> };
 type ResponseLike = { status: (code: number) => ResponseLike; json: (body: unknown) => void; setHeader: (name: string, value: string) => void };
