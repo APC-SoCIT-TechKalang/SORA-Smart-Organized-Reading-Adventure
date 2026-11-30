@@ -130,3 +130,5 @@ test('restored numbered editions with only labelled production credits join a ve
   const adaptation={...first,id:'novel',bookType:'Light Novel',archivedAt:null};
   assert.equal(groupCatalog([{...first,archivedAt:null},...rest,unrelated,adaptation]).length,3);
 });
+
+test('original and romanized titles are searchable in both catalog modes',()=>{const entry={...book('alias','Future Series, Vol. 1',1,'Future Series'),originalTitle:'??',romanizedTitle:'Gensaku'};for(const mode of ['series','books'] as const){const group=groupCatalog([entry],mode)[0];assert.ok(matchesCatalogGroup(group,'Gensaku'));assert.ok(matchesCatalogGroup(group,'??'));}});

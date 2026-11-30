@@ -19,7 +19,7 @@ import { SeriesSelector } from "./SeriesSelector";
 import { printBookLabels, type BookLabel } from "./BookBarcodeLabels";
 import { LookupActivity } from "./LookupActivity";
 import { ConfirmRemoval } from "./ConfirmRemoval";
-import { markAllBooksReviewed, bookImportTemplate, bulkRowError, catalogGenreSummary, cleanBookGenres, emptyBulkRow, expandBookQuantities, fillRepeatedBooks, normalizeBookIsbn, parseBookBatch, removeQueuedRows, validBookIsbn, type BulkBookRow } from "./book-batch";
+import { markAllBooksReviewed, recoverBatchSeries, bookImportTemplate, bulkRowError, catalogGenreSummary, cleanBookGenres, emptyBulkRow, expandBookQuantities, fillRepeatedBooks, normalizeBookIsbn, parseBookBatch, removeQueuedRows, validBookIsbn, type BulkBookRow } from "./book-batch";
 
 type Mode = "collection" | "new";
 type ExistingBook = { series_name?:string|null; volume_number?:number|null; book_id:number; isbn:string; title:string; book_genre:string|null; book_type:string; age_rating:number; coverimage_url:string|null; archived_at:string|null; authors:{author_firstname:string;author_lastname:string}|null };
@@ -190,7 +190,7 @@ export function BulkAddBooks({ data, close, run }:Props) {
         }
       }));
     }catch(cause){setError(cause instanceof Error?cause.message:"Could not start the ISBN lookup.");}
-    finally{setEditingIndex(null);setBusy(false);setPendingIsbns([]);}
+    finally{setRows(current=>recoverBatchSeries(current));setEditingIndex(null);setBusy(false);setPendingIsbns([]);}
   };
 
   const retryMissingCovers=async()=>{
@@ -232,7 +232,7 @@ export function BulkAddBooks({ data, close, run }:Props) {
         }
       }));
     }catch(cause){autoImportPaused.current=true;setError(cause instanceof Error?cause.message:"Could not start metadata enrichment.");}
-    finally{setEditingIndex(null);setBusy(false);setPendingIsbns([]);}
+    finally{setRows(current=>recoverBatchSeries(current));setEditingIndex(null);setBusy(false);setPendingIsbns([]);}
   };
 
   useEffect(()=>{

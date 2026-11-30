@@ -6,7 +6,8 @@ const nextSlot = new Map<string, number>();
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 export async function catalogProviderFetch(url: string | URL, init: RequestInit & { next?: { revalidate: number } } = {}): Promise<Response> {
-  const key = String(url), host = new URL(key).hostname;
+  const address = String(url), host = new URL(address).hostname;
+  const key = `${init.method || "GET"}:${address}:${typeof init.body === "string" ? init.body : ""}`;
   const now = Date.now();
   for (const [id, entry] of cache) if (entry.expires <= now) cache.delete(id);
   const hit = cache.get(key);
@@ -16,12 +17,12 @@ export async function catalogProviderFetch(url: string | URL, init: RequestInit 
   if (active) return (await active).clone();
   const request = (async () => {
     const slot = Math.max(Date.now(), nextSlot.get(host) ?? 0);
-    nextSlot.set(host, slot + (host.includes('openlibrary') ? 350 : 200));
+    nextSlot.set(host, slot + (/jikan|anilist/.test(host) ? 1000 : host.includes('openlibrary') ? 350 : 200));
     await pause(Math.max(0, slot - Date.now()));
     for (let attempt = 0; ; attempt++) {
       const { next: _next, ...options } = init;
       void _next;
-      const response = await fetch(key, { ...options, cache: 'no-store', signal: AbortSignal.timeout(8000) });
+      const response = await fetch(address, { ...options, cache: 'no-store', signal: AbortSignal.timeout(8000) });
       if (response.status === 429) {
         const retry = response.headers.get('retry-after');
         const seconds = retry && /^\d+$/.test(retry) ? Number(retry) : 60;

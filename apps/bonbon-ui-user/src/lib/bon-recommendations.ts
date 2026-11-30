@@ -1,6 +1,6 @@
 /** Catalog-only retrieval for BON. A missing field is unknown, never a negative fact. */
 export interface BonBook {
-  id: string; title: string; seriesName?: string | null; author: string;
+  id: string; title: string; originalTitle?:string|null; romanizedTitle?:string|null; seriesName?: string | null; author: string;
   genre: string; themes?: string | null; synopsis: string;
   bookType?: string | null; volume?: number | null; availableCopies: number;
 }
@@ -34,7 +34,7 @@ const dictionary: Array<[string, string, RegExp, string[]]> = [
 
 const normalize = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 const titleKey = (book: BonBook) => normalize(book.seriesName || book.title.replace(/(?:,?\s+(?:vol(?:ume)?\.?|#)\s*\d+|\s+\d+)$/i, ''));
-const searchable = (book: BonBook) => normalize([book.title, book.seriesName, book.author, book.genre, book.themes, book.synopsis].filter(Boolean).join(' '));
+const searchable = (book: BonBook) => normalize([book.title, book.originalTitle, book.romanizedTitle, book.seriesName, book.author, book.genre, book.themes, book.synopsis].filter(Boolean).join(' '));
 function oneEditApart(left: string, right: string) {
   if (Math.abs(left.length - right.length) > 1) return false;
   let a = 0, b = 0, edits = 0;

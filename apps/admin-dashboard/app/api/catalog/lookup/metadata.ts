@@ -194,8 +194,8 @@ function strings(value: unknown) {
   return Array.isArray(value) ? value.map(String).map(item => item.trim()).filter(Boolean) : [];
 }
 
-function cleanHtml(value: unknown) {
-  return String(value ?? "").replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/\s+/g, " ").trim();
+export function cleanHtml(value: unknown) {
+  return String(value ?? "").replace(/<br\s*\/?>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&ndash;|&mdash;/g, " - ").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/\s+/g, " ").trim();
 }
 
 export function professionalSynopsis(value: unknown) {
@@ -411,6 +411,7 @@ export function mergeMetadata(primary: BookMetadata, ...fallbacks: BookMetadata[
   result.contributors = cleanLabels([...result.contributors, ...productionCredits]);
   const scalarKeys: Array<keyof BookMetadata> = ["isbn10", "isbn13", "title", "originalTitle", "romanizedTitle", "series", "volume", "collectedVolumeRange", "publisher", "publicationDate", "imprint", "demographic", "ageRating", "bookType", "format", "description"];
   for (const fallback of fallbacks) {
+    if (result.bookType === "Light Novel" && ["Manga", "Comic", "Adult Manga"].includes(fallback.bookType) || fallback.bookType === "Light Novel" && ["Manga", "Comic", "Adult Manga"].includes(result.bookType)) continue;
     for (const key of scalarKeys) if (!result[key] && fallback[key]) (result[key] as string) = fallback[key] as string;
     if (!result.authors.length) result.authors = cleanLabels(fallback.authors);
     result.contributors = cleanLabels([...result.contributors, ...fallback.contributors]);
@@ -451,7 +452,12 @@ export function mergeMangaEnrichment(primary: BookMetadata, ...matches: BookMeta
     result.description ||= professionalSynopsis(match.description);
     result.genres = normalizeGenreLabels([...result.genres, ...match.genres]);
     result.themes = cleanLabels([...result.themes, ...match.themes]);
-    result.contributors = cleanLabels([...result.contributors, ...match.contributors]);
+    // Series databases include translators for many languages and assistants.
+    // They cannot establish credits for this ISBN's English edition.
+    const role=(credit:string)=>credit.match(/\(([^()]*)\)$/)?.[1]?.toLowerCase().replace(/illustration|artist|art/g,'illustrator');
+    const existingRoles=new Set(result.contributors.map(role));
+    const sharedCredits=match.contributors.filter(credit=>/\((?:story|art|illustration|original creator|story & art)\)$/i.test(credit) && !existingRoles.has(role(credit)) && !(role(credit)==='story'&&result.authors.some(author=>credit.startsWith(author+' ('))));
+    result.contributors = cleanLabels([...result.contributors, ...sharedCredits]);
   }
   return result;
 }

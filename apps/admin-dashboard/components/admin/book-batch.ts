@@ -1,3 +1,5 @@
+import { recoverSeriesMetadata } from '../../app/api/catalog/lookup/series-recovery.ts';
+import type { FormMetadata } from '../../app/api/catalog/lookup/metadata.ts';
 import { normalizeAgeRating } from "../../lib/age-rating.ts";
 import { genreNeedsReview, normalizeGenreLabels } from "../../../../shared/catalog-genres.ts";
 
@@ -191,4 +193,10 @@ export function fillRepeatedBooks(rows: BulkBookRow[]) {
     if (isbn) firstByIsbn.set(isbn, row);
     return row;
   });
+}
+
+export function recoverBatchSeries(rows:BulkBookRow[]):BulkBookRow[]{
+ const form=(r:BulkBookRow)=>({...r,genres:r.genre,themes:r.tags,cover_image_url:r.cover_image_url||''}) as FormMetadata;
+ const peers=rows.filter(r=>r.reviewed||r.metadataValidated||r.existingBookId).map(form);
+ return rows.map(row=>{if(row.existingBookId)return row;const metadata=form(row);const result=recoverSeriesMetadata(metadata,peers);if(!result.applied.length)return row;return {...row,author:metadata.author,original_title:metadata.original_title,romanized_title:metadata.romanized_title,genre:metadata.genres,tags:metadata.themes,demographic:metadata.demographic};});
 }

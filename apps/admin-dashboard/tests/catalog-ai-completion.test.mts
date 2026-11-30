@@ -25,13 +25,13 @@ test('an exact ISBN subtitle and a Luna creator suggestion reach the registratio
   };
   let sent: Record<string, any> = {};
   const module = { exports: {} as Record<string, any> };
-  const source = ts.transpileModule(readFileSync(new URL('../app/api/catalog/lookup/route.ts', import.meta.url), 'utf8'), {
+  const source = ts.transpileModule(readFileSync(new URL('../app/api/catalog/lookup/ai-enrichment.ts', import.meta.url), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   runInNewContext(source, {
     exports: module.exports, AbortSignal, URL, console,
     process: { env: { OPENROUTER_API_KEY: 'test-only' } },
-    require: (name: string) => name === './metadata' ? metadata : name.endsWith('catalog-title') ? titles : {},
+    require: (name: string) => name === './metadata.ts' ? metadata : name.endsWith('catalog-title') ? titles : {},
     fetch: async (_url: string, options: { body: string }) => {
       sent = JSON.parse(options.body);
       return new Response(JSON.stringify({ choices: [{ message: { tool_calls: [{ function: { arguments: JSON.stringify(rawLuna) } }] } }] }), { status: 200 });

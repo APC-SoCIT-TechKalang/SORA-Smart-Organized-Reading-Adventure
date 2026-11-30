@@ -1,3 +1,7 @@
+import { aniList, jikan } from './series-providers';
+import { recoverPublisherEdition } from './publisher-provider';
+import { recoverSeriesMetadata } from './series-recovery';
+import { openRouter, parseEnrichment, applyAiSuggestions, type GeminiEnrichment } from './ai-enrichment';
 import { NextRequest, NextResponse } from "next/server";
 import { catalogProviderFetch } from "../../../../lib/catalog-provider-fetch";
 import { temporaryAuthFailure } from "../../../../lib/authenticated-request";
@@ -10,7 +14,6 @@ import {
   type FormMetadata,
   aniListAdapter,
   catalogFailure,
-  cleanLabels,
   completeIsbn13,
   emptyBookMetadata,
   fromFormMetadata,
@@ -28,10 +31,7 @@ import {
   numericAgeRating,
   normalizeGenreLabels,
   isMetadataIdentifier,
-  parseEditionTitle,
   sameIsbn,
-  sameAdaptation,
-  titleMatches,
   toFormMetadata,
   validIsbn,
   validateCoverUrl,
@@ -49,20 +49,6 @@ type TitleCandidate = {
   metadata: FormMetadata;
   coverCandidates: string[];
 };
-type GeminiEnrichment = {
-  display_title: string;
-  display_author: string;
-  display_series: string;
-  display_volume: string;
-  book_type: string;
-  age_rating: string;
-  demographic: string;
-  themes: string;
-  genres: string;
-  description: string;
-  confidence: "low" | "medium" | "high";
-};
-const enrichmentCache = new Map<string, { value: GeminiEnrichment; expires: number }>();
 const lookupWindows = new Map<string, { count: number; expires: number }>();
 
 const formFieldNames: Record<string, string> = {
@@ -225,91 +211,6 @@ async function openLibrary(isbn: string): Promise<SourceResult> {
   };
 }
 
-async function aniList(
-  search: string,
-  base: BookMetadata,
-): Promise<SourceResult> {
-  const query = `query ($search: String!) {
-    Page(page: 1, perPage: 5) {
-      media(search: $search, type: MANGA, isAdult: false, sort: SEARCH_MATCH) {
-        title { english romaji native }
-        synonyms
-        format
-        description(asHtml: false)
-        genres
-        tags { name rank isMediaSpoiler }
-        coverImage { extraLarge large }
-        staff(perPage: 10, sort: RELEVANCE) {
-          edges { role node { name { full native } } }
-        }
-      }
-    }
-  }`;
-  const response = await fetch("https://graphql.anilist.co", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify({ query, variables: { search } }),
-    signal: AbortSignal.timeout(8000),
-  });
-  if (!response.ok) return { metadata: null, source: "AniList", status: response.status, rejectedReason: `HTTP ${response.status}` };
-  const result = (await response.json()) as {
-    data?: { Page?: { media?: Array<Record<string, unknown>> } };
-  };
-  const media = result.data?.Page?.media?.find((item) => {
-    const title =
-      item.title && typeof item.title === "object"
-        ? (item.title as Record<string, unknown>)
-        : {};
-    const candidates = [
-      title.english,
-      title.romaji,
-      title.native,
-      ...(Array.isArray(item.synonyms) ? item.synonyms : []),
-    ].map(String);
-    return titleMatches(search, candidates) && sameAdaptation(base, aniListAdapter(item, base));
-  });
-  return {
-    metadata: media ? aniListAdapter(media, base) : null,
-    source: "AniList", status: response.status,
-    rejectedReason: media ? undefined : "Normalized title did not match",
-  };
-}
-
-async function jikan(
-  search: string,
-  base: BookMetadata,
-): Promise<SourceResult> {
-  const url = new URL("https://api.jikan.moe/v4/manga");
-  url.searchParams.set("q", search);
-  url.searchParams.set("limit", "5");
-  url.searchParams.set("sfw", "true");
-  const response = await fetch(url, {
-    signal: AbortSignal.timeout(8000),
-    next: { revalidate: 604800 },
-  });
-  if (!response.ok) return { metadata: null, source: "Jikan", status: response.status, rejectedReason: `HTTP ${response.status}` };
-  const result = (await response.json()) as {
-    data?: Array<Record<string, unknown>>;
-  };
-  const manga = result.data?.find((item) => {
-    const titleObjects = Array.isArray(item.titles)
-      ? (item.titles as Array<Record<string, unknown>>)
-      : [];
-    const candidates = [
-      item.title,
-      item.title_english,
-      item.title_japanese,
-      ...titleObjects.map((title) => title.title),
-    ].map(String);
-    return titleMatches(search, candidates) && sameAdaptation(base, jikanAdapter(item, base));
-  });
-  return {
-    metadata: manga ? jikanAdapter(manga, base) : null,
-    source: "Jikan", status: response.status,
-    rejectedReason: manga ? undefined : "Normalized title did not match",
-  };
-}
-
 async function aniListCandidates(
   search: string,
   isbn: string,
@@ -398,29 +299,6 @@ async function jikanCandidates(
   });
 }
 
-export function parseEnrichment(value: unknown): GeminiEnrichment | null {
-  if (!value || typeof value !== "object") return null;
-  const item = value as Record<string, unknown>;
-  const stringValue = (key: string) =>
-    typeof item[key] === "string" ? String(item[key]) : "";
-  const confidence = String(item.confidence ?? "low");
-  return ["low", "medium", "high"].includes(confidence)
-    ? {
-        display_title: stringValue("display_title"),
-        display_author: stringValue("display_author"),
-        display_series: stringValue("display_series"),
-        display_volume: stringValue("display_volume"),
-        book_type: stringValue("book_type"),
-        age_rating: stringValue("age_rating"),
-        demographic: stringValue("demographic"),
-        themes: stringValue("themes"),
-        genres: stringValue("genres"),
-        description: stringValue("description"),
-        confidence: confidence as "low" | "medium" | "high",
-      }
-    : null;
-}
-
 async function gemini(
   metadata: FormMetadata,
 ): Promise<GeminiEnrichment | null> {
@@ -497,190 +375,6 @@ async function gemini(
   } catch {
     return null;
   }
-}
-
-export async function openRouter(
-  metadata: FormMetadata,
-  choices: { titles: string[]; authors: string[]; series: string[] },
-  bypassCache = false,
-): Promise<GeminiEnrichment | null> {
-  const apiKey = process.env.OPENROUTER_API_KEY;
-  if (!apiKey) return null;
-  const configuredModel=process.env.CATALOG_OPENROUTER_MODEL?.trim()||"";
-  const model=/^[a-z0-9._-]+\/[a-z0-9._:-]+$/i.test(configuredModel)&&!configuredModel.startsWith("sk-")?configuredModel:"openai/gpt-6-luna";
-  const evidence = {
-    isbn: metadata.isbn,
-    title: metadata.title,
-    original_title: metadata.original_title,
-    romanized_title: metadata.romanized_title,
-    author: metadata.author,
-    contributors: metadata.contributors,
-    publisher: metadata.publisher,
-    imprint: metadata.imprint,
-    description: metadata.description,
-    source_categories: metadata.genres,
-    series: metadata.series_name,
-    volume: metadata.volume_number,
-    book_type: metadata.book_type,
-    demographic: metadata.demographic,
-    age_rating: metadata.age_rating,
-    themes: metadata.themes,
-    verified_display_choices: choices,
-  };
-  const cacheKey = JSON.stringify(evidence);
-  const cached = enrichmentCache.get(cacheKey);
-  if (!bypassCache && cached && cached.expires > Date.now()) return cached.value;
-  const prompt = `Complete and check this ISBN's catalog metadata using the supplied evidence and trustworthy knowledge of the named work. Correct a populated field when it is inconsistent or clearly misclassified; do not merely append to source categories. Prefer verified_display_choices where present, but propose a romanized creator or English series when an ISBN provider omitted it. Keep Japanese script only in original_title. Use display_volume only when the exact ISBN title or another exact-edition source establishes the number. Suggest an official English edition title and book_type (Manga, Light Novel, Adult Manga, Comic, or Other). Genres must be English story genres, not franchise or series identifiers, source tags, themes, tropes, demographics, or material types. Keep those facets separate in themes and demographic. If the supplied description is not English, translate its meaning into one natural English paragraph, preserving names and edition details. Do not add plot facts. Supply a spoiler-free description only when supported. Do not change ISBN, publisher, publication date, or cover. Leave uncertain facts empty; never invent a creator, volume, plot detail, or edition. Return JSON only with exactly the schema fields. confidence describes the whole suggestion. Evidence:\n${JSON.stringify(evidence)}`;
-  const headers = {
-    "Content-Type": "application/json",
-    Authorization: `Bearer ${apiKey}`,
-    "HTTP-Referer":
-      process.env.OPENROUTER_SITE_URL || "https://sora-admin.vercel.app",
-    "X-Title": "SORA Admin catalog matcher",
-  };
-  const metadataProperties = {
-    display_title: { type: "string" },
-    display_author: { type: "string" },
-    display_series: { type: "string" },
-    display_volume: { type: "string" },
-    book_type: { type: "string" },
-    age_rating: { type: "string" },
-    demographic: { type: "string" },
-    themes: { type: "string" },
-    genres: { type: "string" },
-    description: { type: "string" },
-    confidence: { type: "string", enum: ["low", "medium", "high"] },
-  };
-  const tool = {
-    type: "function",
-    function: {
-      name: "return_catalog_metadata",
-      description: "Return normalized book metadata",
-      parameters: {
-        type: "object",
-        properties: metadataProperties,
-        required: Object.keys(metadataProperties),
-        additionalProperties: false,
-      },
-    },
-  };
-  const requestBody = {
-    model,
-    messages: [{ role: "user", content: prompt }],
-    temperature: 0.1,
-    max_tokens: 700,
-    ...(model.startsWith("deepseek/")
-      ? { reasoning: { enabled: false } }
-      : {}),
-    tools: [tool],
-    tool_choice: {
-      type: "function",
-      function: { name: "return_catalog_metadata" },
-    },
-  };
-  let response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-    method: "POST",
-    headers,
-    body: JSON.stringify(requestBody),
-    signal: AbortSignal.timeout(20000),
-  });
-  // Retry with a JSON-only prompt when the selected provider lacks tool calls.
-  if (!response.ok && [400, 404, 422].includes(response.status)) {
-    response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        model,
-        messages: [{ role: "user", content: prompt }],
-        temperature: 0.1,
-        max_tokens: 700,
-        ...(model.startsWith("deepseek/")
-          ? { reasoning: { enabled: false } }
-          : {}),
-        response_format: { type: "json_object" },
-      }),
-      signal: AbortSignal.timeout(20000),
-    });
-  }
-  if (!response.ok) {
-    const failure = (await response.json().catch(() => null)) as {
-      error?: { message?: string };
-    } | null;
-    console.error(
-      "OpenRouter catalog enrichment failed",
-      response.status,
-      failure?.error?.message || "Unknown provider error",
-    );
-    return null;
-  }
-  const result = (await response.json()) as {
-    choices?: Array<{
-      message?: {
-        content?: string | Array<{ type?: string; text?: string }>;
-        tool_calls?: Array<{ function?: { arguments?: string } }>;
-      };
-    }>;
-  };
-  const message = result.choices?.[0]?.message;
-  const toolArguments = message?.tool_calls?.[0]?.function?.arguments ?? "";
-  const content =
-    typeof message?.content === "string"
-      ? message.content
-      : (message?.content?.map((item) => item.text ?? "").join("") ?? "");
-  const output = toolArguments || content;
-  const objectText = output.match(/\{[\s\S]*\}/)?.[0] ?? "";
-  try {
-    const enrichment = parseEnrichment(JSON.parse(objectText));
-    if (!enrichment)
-      console.error(
-        "OpenRouter catalog enrichment returned an invalid confidence value",
-      );
-    if (enrichment) {
-      if (enrichmentCache.size >= 200) enrichmentCache.delete(enrichmentCache.keys().next().value!);
-      enrichmentCache.set(cacheKey, { value: enrichment, expires: Date.now() + 60 * 60 * 1000 });
-    }
-    return enrichment;
-  } catch {
-    console.error("OpenRouter catalog enrichment did not return valid JSON");
-    return null;
-  }
-}
-
-export function applyAiSuggestions(metadata: FormMetadata, enrichment: GeminiEnrichment, choices: { titles: string[]; authors: string[]; series: string[] }) {
-  const applied: Array<keyof FormMetadata> = [];
-  const reasonable = (value: string) => value.trim().length <= 160 && !hasJapaneseCharacters(value) && !/[\r\n<>]/.test(value);
-  const proposedTitle = enrichment.display_title.trim();
-  if (proposedTitle && reasonable(proposedTitle) && proposedTitle !== metadata.title &&
-      (choices.titles.includes(proposedTitle) || titleMatches(proposedTitle, choices.titles) || (!metadata.title && enrichment.confidence !== "low"))) { metadata.title = proposedTitle; applied.push("title"); }
-  const proposedAuthor = enrichment.display_author.trim();
-  if (proposedAuthor && reasonable(proposedAuthor) && proposedAuthor !== metadata.author &&
-      (choices.authors.includes(proposedAuthor) || enrichment.confidence !== "low" && (!metadata.author || hasJapaneseCharacters(metadata.author) || /\b(?:translator|editor|letterer|typesetter)\b/i.test(metadata.author)))) { metadata.author = proposedAuthor; applied.push("author"); }
-  const proposedSeries = enrichment.display_series.trim();
-  const editionTitle = choices.titles.join(" ").toLocaleLowerCase();
-  if (proposedSeries && reasonable(proposedSeries) && proposedSeries !== metadata.series_name &&
-      (choices.series.includes(proposedSeries) || enrichment.confidence !== "low" && !metadata.series_name && (editionTitle.includes(proposedSeries.toLocaleLowerCase()) || !editionTitle))) {
-    metadata.series_name = proposedSeries; applied.push("series_name");
-  }
-  const proposedVolume = enrichment.display_volume.trim();
-  if (!metadata.volume_number && /^\d+(?:\.\d+)?$/.test(proposedVolume) &&
-      choices.titles.some(title => parseEditionTitle(title).volume === proposedVolume)) {
-    metadata.volume_number = proposedVolume; applied.push("volume_number");
-  }
-  if (metadata.book_type !== enrichment.book_type && enrichment.confidence !== "low" && ["Manga", "Light Novel", "Adult Manga", "Comic"].includes(enrichment.book_type) && metadata.book_type === "Other") {
-    metadata.book_type = enrichment.book_type; applied.push("book_type");
-  }
-  if (!metadata.demographic && enrichment.demographic.trim()) { metadata.demographic = enrichment.demographic.trim(); applied.push("demographic"); }
-  const englishThemes = cleanLabels(enrichment.themes.split(",")).join(", ");
-  const englishGenres = normalizeGenreLabels(enrichment.genres).join(", ");
-  if (!metadata.themes && englishThemes) { metadata.themes = englishThemes; applied.push("themes"); }
-  // A credible AI classification may correct a populated but inaccurate source
-  // category. Never carry raw provider identifiers into the final genre field.
-  if (englishGenres && enrichment.confidence !== "low" && englishGenres !== metadata.genres) {
-    metadata.genres = englishGenres; applied.push("genres");
-  }
-  const synopsis = professionalSynopsis(enrichment.description);
-  if ((!metadata.description || synopsisNeedsEnglish(metadata.description)) && synopsis && !synopsisNeedsEnglish(synopsis)) { metadata.description = synopsis; applied.push("description"); }
-  return applied;
 }
 
 export async function POST(request: NextRequest) {
@@ -850,6 +544,9 @@ export async function POST(request: NextRequest) {
       const recovered = await archiveEdition(canonicalIsbn);
       if (recovered) found.push({ metadata: recovered, source: "Internet Archive", status: 200 });
     }
+    // Distributor evidence is exact-ISBN and supplies explicit writer/illustrator roles.
+    const publisherMetadata = await recoverPublisherEdition(canonicalIsbn, found[0]?.metadata ?? existingMetadata ?? emptyBookMetadata(canonicalIsbn));
+    if(publisherMetadata) found.unshift({metadata:publisherMetadata,source:"Publisher distributor",status:200});
     const failure = catalogFailure(attempts, found.length + (existingMetadata ? 1 : 0));
     if (failure) return NextResponse.json({ error: failure.error }, { status: failure.status });
     const primary = found[0]?.metadata ?? existingMetadata!;
@@ -919,6 +616,7 @@ export async function POST(request: NextRequest) {
       .map((result) => professionalSynopsis(result.metadata?.description))
       .find(Boolean);
     metadata.description = providerSynopsis || professionalSynopsis(metadata.description);
+    if(metadata.description && !found.some(item=>professionalSynopsis(item.metadata?.description))) fieldSources.description="Series overview; verify volume-specific details";
     let inheritedFrom = "";
     if (metadata.series_name && !replacementSchema) {
       let templateQuery = await client
@@ -971,29 +669,14 @@ export async function POST(request: NextRequest) {
     // These are series-level fields only; the exact ISBN providers still own
     // publisher, edition date, cover, and volume identity.
     if (metadata.series_name && replacementSchema) {
-      const { data: template, error: templateError } = await replacementClient
-        .from("books")
-        .select("title,series_name,original_title,romanized_title,themes,demographic,book_type,book_genre,authors(author_firstname,author_lastname)")
-        .eq("book_type", metadata.book_type)
-        .ilike("series_name", metadata.series_name)
-        .order("book_id", { ascending: false })
-        .limit(1)
-        .maybeSingle();
+      const { data: peers, error: templateError } = await replacementClient.from("books")
+        .select("title,isbn,series_name,original_title,romanized_title,themes,demographic,book_type,book_genre,authors(author_firstname,author_lastname)")
+        .eq("book_type", metadata.book_type).ilike("series_name", metadata.series_name).order("book_id").limit(20);
       if (templateError) throw templateError;
-      if (template) {
-        inheritedFrom = template.title;
-        metadata.original_title ||= template.original_title || "";
-        metadata.romanized_title ||= template.romanized_title || "";
-        metadata.themes ||= template.themes || "";
-        metadata.demographic ||= template.demographic || "";
-        const creator = Array.isArray(template.authors) ? template.authors[0] : template.authors;
-        const verifiedAuthor = creator ? `${creator.author_firstname ?? ""} ${creator.author_lastname ?? ""}`.trim() : "";
-        if ((!metadata.author || hasJapaneseCharacters(metadata.author)) && verifiedAuthor && !hasJapaneseCharacters(verifiedAuthor)) metadata.author = verifiedAuthor;
-        metadata.book_type = metadata.book_type === "Other" ? template.book_type || metadata.book_type : metadata.book_type;
-        const verifiedSeriesGenres = normalizeGenreLabels(template.book_genre || "").join(", ");
-        if (verifiedSeriesGenres) metadata.genres = verifiedSeriesGenres;
-        if (template.series_name && !hasJapaneseCharacters(template.series_name)) metadata.series_name = template.series_name;
-      }
+      const templates = (peers ?? []).map(peer => {const creator=Array.isArray(peer.authors)?peer.authors[0]:peer.authors; return {...peer, genres:peer.book_genre||"", author:creator?`${creator.author_firstname ?? ""} ${creator.author_lastname ?? ""}`.trim():""};});
+      const recovered = recoverSeriesMetadata(metadata, templates);
+      if(recovered.applied.length) inheritedFrom = templates[0]?.title || "Verified series";
+      for(const key of recovered.applied) fieldSources[key]="Library series consensus";
     }
 
     let aiConfidence = "";

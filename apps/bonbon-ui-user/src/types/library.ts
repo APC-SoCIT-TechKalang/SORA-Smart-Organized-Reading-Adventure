@@ -13,6 +13,7 @@ export interface Volume {
   isbn?: string | null;
   publisher?: string | null;
   originalTitle?: string | null;
+  romanizedTitle?: string | null;
   id: string;
   title: string;
   author: string;
