@@ -6,7 +6,7 @@ import { BookOpen, ChevronRight, Layers3, MoreHorizontal, PackageOpen, PencilLin
 import { database, errorMessage } from "../../lib/supabase";
 import { ageRatingLabel } from "../../lib/age-rating";
 import { printBookLabels } from "./BookBarcodeLabels";
-import { EditCopyLocation, EditOneCopy, RegisterCopy } from "./EditCopyLocation";
+import { EditOneCopy, RegisterCopy } from "./EditCopyLocation";
 import { EditBookCover } from "./EditBookCover";
 import { BulkEditVolumes } from "./BulkEditVolumes";
 import { BookArchiveManager } from "./BookArchiveManager";
@@ -17,11 +17,11 @@ import { normalizeGenreLabels } from "../../../../shared/catalog-genres";
 import { projectCopy, type Book, type Copy } from "./dashboard-data";
 import {
   catalogueViews, emptyFilters, inventoryStatuses, readCataloguePage, readCatalogueSummary,
-  readCatalogueVolumes, readReturnCart, readVolumeCopies, statusLabel, statusStyle,
+  readCatalogueVolumes, readReturnCart, statusLabel, statusStyle,
   type CatalogueFilters, type CatalogueRow, type CatalogueView, type CopyRow, type VolumeDetail,
 } from "./catalogue-workspace-data";
 
-type Run = Parameters<typeof EditCopyLocation>[0]["run"];
+type Run = Parameters<typeof EditOneCopy>[0]["run"];
 type Props = {
   revision: number;
   run: Run;
@@ -30,7 +30,7 @@ type Props = {
   shelveCopy: (copyId: number) => Promise<boolean>;
 };
 type Selection = { group: string; title: string; bookId?: number };
-type Action = { kind: "edit" | "register" | "bulk"; book: Book } | { kind: "copy"; row: CopyRow };
+type Action = { kind: "edit" | "register"; book: Book } | { kind: "copy"; row: CopyRow };
 type Removal = { action: "archive" | "restore" | "delete_book" | "withdraw_copy" | "delete_copy"; bookId: number; copyId?: number; title: string; author: string; cover?: string | null; detail: string; copies?: number };
 
 function useResource<T>(load: (signal: AbortSignal) => Promise<T>) {
@@ -248,7 +248,6 @@ export function CatalogueEditor({ revision, run, setDrawer, setBulkDrawer, shelv
     {selection && !action && <DetailsDrawer key={selection.bookId ?? selection.group} selection={selection} revision={revision} close={closeDetails} onAction={setAction} onRemove={setRemoval} run={run} />}
     {action?.kind === "edit" && <EditBookCover book={action.book} close={closeAction} run={run} />}
     {action?.kind === "register" && <RegisterCopy book={action.book} close={closeAction} run={run} />}
-    {action?.kind === "bulk" && <BulkCopies book={action.book} close={closeAction} run={run} />}
     {action?.kind === "copy" && <EditOneCopy key={action.row.copy_id} copy={projectCopy(action.row)} title={action.row.title} close={closeAction} run={run} />}
     {removal && <ConfirmRemoval title={removal.action === "archive" ? "Archive this volume from the active catalog?" : removal.action === "restore" ? "Restore this archived volume?" : removal.action === "withdraw_copy" ? "Withdraw this physical copy?" : "Permanently delete this unused record?"} description={removal.action === "archive" ? "This volume will be hidden from readers and BON. Existing reading history is preserved." : removal.action === "restore" ? "This volume will return to the active catalog." : removal.action === "withdraw_copy" ? "The copy will no longer be available for reading. Its history and barcode remain on record." : "This action cannot be undone. The server will refuse deletion if any copies or historical activity depend on this record."} name={removal.title} author={removal.author} cover={removal.cover} detail={removal.detail + (removal.copies !== undefined ? ` · ${removal.copies} physical copies` : "")} confirmLabel={removal.action === "archive" ? "Archive volume" : removal.action === "restore" ? "Restore volume" : removal.action === "withdraw_copy" ? "Withdraw copy" : "Permanently delete"} onConfirm={()=>executeRemoval(removal)} onClose={()=>setRemoval(null)} />}
   </div>;
@@ -315,7 +314,6 @@ function RecordRow({ row, covers, selected, pending, onOpen, onRemove }: {
       </> : <>
         <button type="button" className="block w-full rounded-lg px-3 py-2.5 text-left hover:bg-[#f5e7d2]" onClick={()=>button.current?.click()}>View book details</button>
         <button type="button" className="block w-full rounded-lg px-3 py-2.5 text-left hover:bg-[#f5e7d2]" onClick={()=>button.current?.click()}>Edit metadata · choose volume</button>
-        <button type="button" className="block w-full rounded-lg px-3 py-2.5 text-left hover:bg-[#f5e7d2]" onClick={()=>button.current?.click()}>Manage copies · choose volume</button>
         <button type="button" className="block w-full rounded-lg px-3 py-2.5 text-left text-rose-700 hover:bg-rose-50" onClick={()=>button.current?.click()}>Archive · choose volume</button>
       </>}
     </div></details></td>
@@ -438,7 +436,6 @@ function VolumeRow({ volume, open, onToggle, single, onAction, onRemove, revisio
         <div className="mt-3 flex flex-wrap gap-2">
           <button type="button" className="catalogue-control" onClick={() => onAction({ kind: "edit", book })}>Edit volume</button>
           <button type="button" className="catalogue-control catalogue-primary" onClick={() => onAction({ kind: "register", book })}>Register copy</button>
-          {copies > 0 && <button type="button" className="catalogue-control" onClick={() => onAction({ kind: "bulk", book })}>Manage copies</button>}
           <button type="button" className="catalogue-control text-rose-700" onClick={() => onRemove({action:"archive",bookId:book.book_id,title:book.title,author:book.author||"",cover:book.cover_image_url,detail:number!==null?`Volume ${number}`:"Catalog edition",copies})}>Archive volume</button>
         </div>
         {copies > 0 && <CopyDetails book={book} onAction={onAction} onRemove={onRemove} revision={revision} />}
@@ -480,15 +477,6 @@ function VolumeCopies({ book, onAction, onRemove, revision }: { book: Book; onAc
 const copyLabel = (book: Book, copy: Copy) => ({
   book_id: book.book_id, copy_id: copy.copy_id, copy_number: copy.copy_number, barcode: copy.identifier_value, title: book.title,
 });
-
-function BulkCopies({ book, close, run }: { book: Book; close: () => void; run: Run }) {
-  const load = useCallback((signal: AbortSignal) => readVolumeCopies(book.book_id, signal), [book.book_id]);
-  const result = useResource(load);
-  const copies = result.data;
-  if (copies) return <EditCopyLocation book={book} copies={copies} close={close} run={run}
-    onPrint={() => printBookLabels(copies.map(copy => copyLabel(book, copy)))} />;
-  return <CatalogueDialog title="Manage copies" close={close}><RequestFeedback {...result} /></CatalogueDialog>;
-}
 
 function ReturnCart({ revision, close, onShelve, onBulkComplete }: { revision: number; close: () => void; onShelve: Props["shelveCopy"]; onBulkComplete: () => void }) {
   const load = useCallback((signal: AbortSignal) => {
