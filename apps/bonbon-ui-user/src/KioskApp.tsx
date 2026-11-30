@@ -3,6 +3,7 @@ import {
   ArrowRightIcon,
   BookOpenIcon,
   CameraIcon,
+  ChevronDownIcon,
   LoaderCircleIcon,
   NfcIcon,
   QrCodeIcon,
@@ -267,7 +268,7 @@ function WelcomeView({ status, message, authPrompt, onContinueBrowsing, startPhy
       <h1 id="kiosk-welcome-title">Open the door<br />to your <em>next story.</em></h1>
       <p className="reader-archive-description">A world of stories is waiting. Tap your library card to step inside.</p>
       <div className="kiosk-hero-footer">
-        <button type="button" onClick={() => { sessionStorage.setItem('sora.kiosk.browse', sessionStorage.getItem('sora.kiosk.browse') ?? '{}'); document.getElementById('guest-catalog')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }} className="reader-gold-button kiosk-explore-button">Explore the Collection <ArrowRightIcon aria-hidden="true" /></button>
+        <button type="button" onClick={() => document.getElementById('new-arrivals')?.scrollIntoView({ behavior: 'smooth', block: 'start' })} className="reader-gold-button kiosk-explore-button">Explore New Arrivals <ArrowRightIcon aria-hidden="true" /></button>
         <span className="kiosk-hero-aside">Find your next favorite before you sign in</span>
       </div>
     </div>
@@ -298,5 +299,10 @@ function WelcomeView({ status, message, authPrompt, onContinueBrowsing, startPhy
       {authPrompt && <button type="button" onClick={onContinueBrowsing} className="kiosk-continue-browsing">Continue Browsing</button>}
       <p className="kiosk-entry-privacy"><ShieldCheckIcon aria-hidden="true" /> Private reader session</p>
     </div>
+    <button type="button" className="kiosk-browse-cue" onClick={() => document.getElementById('new-arrivals')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>
+      <span className="kiosk-browse-cue-icon"><ChevronDownIcon aria-hidden="true" /></span>
+      <span className="kiosk-browse-cue-copy"><strong>Scroll to discover the books</strong><small>New arrivals and the full collection are below</small></span>
+      <ChevronDownIcon aria-hidden="true" className="kiosk-browse-cue-arrow" />
+    </button>
   </section>;
 }

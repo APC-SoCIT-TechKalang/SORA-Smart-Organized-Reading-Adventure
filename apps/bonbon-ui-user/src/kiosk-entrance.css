@@ -137,9 +137,9 @@
 /* A single, full-width entrance replaces the guest navigation rail. */
 .kiosk-archive {
   grid-template-columns: minmax(0, 1fr) minmax(19rem, 24rem);
-  min-height: clamp(34rem, 68vh, 43rem);
+  min-height: clamp(31rem, 60vh, 38rem);
   gap: clamp(1.5rem, 4vw, 4rem);
-  padding: clamp(1.5rem, 4.2vw, 4rem);
+  padding: clamp(1.5rem, 3vw, 2.75rem);
   overflow: hidden;
   border-color: #d4a262;
   border-radius: clamp(20px, 2.4vw, 34px);
@@ -169,7 +169,7 @@
   border-radius: 50% 50% 0 0 / 40% 40% 0 0;
   box-shadow: 0 0 0 14px #e7aa4d0c, 0 0 0 15px #e8ac6329, inset 0 0 60px #e6aa3f15;
 }
-.kiosk-archive-copy { position: relative; z-index: 1; max-width: 40rem; }
+.kiosk-archive-copy { position: relative; z-index: 1; max-width: 40rem; padding-bottom: 3.1rem; }
 .kiosk-archive .reader-kicker { gap: .7rem; color: #f8d28d; letter-spacing: .16em; }
 .kiosk-chapter-mark {
   display: grid;
@@ -182,12 +182,38 @@
   background: #f5cb731a;
   font: 800 .7rem/1 Cinzel, Georgia, serif;
 }
-.kiosk-archive h1 { max-width: 13ch; margin: 1.4rem 0 1.2rem; font-size: clamp(2.65rem, 5.3vw, 5.15rem); line-height: 1.04; letter-spacing: -.045em; text-wrap: balance; }
+.kiosk-archive h1 { max-width: 13ch; margin: 1.15rem 0 1rem; font-size: clamp(2.65rem, 4.7vw, 4.65rem); line-height: 1.04; letter-spacing: -.045em; text-wrap: balance; }
 .kiosk-archive h1 em { color: #ffd17e; }
 .kiosk-archive .reader-archive-description { max-width: 32ch; font-size: clamp(1rem, 1.45vw, 1.25rem); line-height: 1.6; }
 .kiosk-hero-footer { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.2rem; margin-top: clamp(1.5rem, 3vw, 2.5rem); }
 .kiosk-explore-button { margin-top: 0; min-height: 3.4rem; padding-inline: 1.2rem; }
 .kiosk-hero-aside { max-width: 12rem; color: #f7d6a6bc; font-size: .76rem; line-height: 1.45; }
+.kiosk-browse-cue {
+  position: absolute;
+  z-index: 3;
+  bottom: .85rem;
+  left: clamp(1.5rem, 3vw, 2.75rem);
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  max-width: calc(100% - 3rem);
+  padding: .55rem .75rem .55rem .55rem;
+  border: 1px solid #e6ae6875;
+  border-radius: 12px;
+  color: #fff2db;
+  background: #25140de8;
+  box-shadow: 0 10px 24px #12080366;
+  text-align: left;
+  transition: border-color .2s ease, background .2s ease, transform .2s ease;
+}
+.kiosk-browse-cue:hover { border-color: #ffcc80; background: #442819; transform: translateY(-2px); }
+.kiosk-browse-cue:focus-visible { outline: 2px solid #ffd17e; outline-offset: 3px; }
+.kiosk-browse-cue-icon { display: grid; place-items: center; flex: 0 0 2rem; width: 2rem; height: 2rem; border-radius: 9px; color: #3b2011; background: #f5bf6a; }
+.kiosk-browse-cue-icon svg { width: 1.1rem; height: 1.1rem; }
+.kiosk-browse-cue-copy { display: grid; gap: .1rem; min-width: 0; }
+.kiosk-browse-cue-copy strong { font-size: .83rem; line-height: 1.2; }
+.kiosk-browse-cue-copy small { color: #f6cfa2; font-size: .69rem; line-height: 1.25; }
+.kiosk-browse-cue-arrow { flex: 0 0 .9rem; width: .9rem; height: .9rem; margin-left: .5rem; color: #f5bf6a; }
 .kiosk-signin-panel {
   z-index: 2;
   max-width: 24rem;
@@ -278,15 +304,18 @@
     --archive-shade: linear-gradient(180deg, #25130dd9, #25130de8);
     --archive-position: 64% center;
   }
-  .kiosk-archive-copy { align-self: end; }
+  .kiosk-archive-copy { align-self: end; padding-bottom: 0; }
   .kiosk-archive h1 { max-width: none; font-size: clamp(2.2rem, 7vw, 3.8rem); }
   .kiosk-signin-panel { max-width: 30rem; justify-self: stretch; }
   .kiosk-arch-outline { left: 40%; width: 65vw; }
+  .kiosk-browse-cue { position: relative; bottom: auto; left: auto; grid-column: 1; grid-row: 2; justify-self: start; max-width: 100%; }
+  .kiosk-signin-panel { grid-row: 3; }
 }
 
 @media (max-width: 600px) {
   .kiosk-entrance-stage { align-items: start; padding: .85rem .7rem 1.25rem; }
   .kiosk-archive { padding: 1.1rem; gap: 1rem; border-radius: 18px; }
+  .kiosk-browse-cue { width: 100%; }
   .kiosk-archive .reader-kicker { font-size: .6rem; }
   .kiosk-archive h1 { margin: .55rem 0; font-size: clamp(2rem, 9vw, 2.8rem); }
   .kiosk-archive .reader-archive-description { font-size: .84rem; line-height: 1.45; }
@@ -309,6 +338,8 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .kiosk-browse-cue-icon svg { animation: kiosk-browse-nudge 2.2s ease-in-out infinite; }
+  @keyframes kiosk-browse-nudge { 0%, 70%, 100% { transform: translateY(0); } 82% { transform: translateY(3px); } }
   .kiosk-archive .reader-atmosphere::before {
     animation: reader-hall-drift 22s ease-in-out infinite alternate;
   }
@@ -317,4 +348,9 @@
     from { transform: translateX(0) rotateY(0); }
     to { transform: translateX(var(--door-slide)) rotateY(var(--door-turn)); }
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kiosk-browse-cue { transition: none; }
+  .kiosk-browse-cue:hover { transform: none; }
 }
