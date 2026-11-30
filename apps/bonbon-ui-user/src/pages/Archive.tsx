@@ -27,7 +27,7 @@ export function Archive({ hero, guest = false }: { hero?: ReactNode; guest?: boo
     <div className="space-y-8 sm:space-y-10">
       {hero ?? <HeroReading />}
       {!guest && <StatStrip />}
-      <section className="reader-arrival-section" aria-labelledby="new-arrivals-title">
+      <section id="new-arrivals" className="reader-arrival-section scroll-mt-28" aria-labelledby="new-arrivals-title">
         <header className="reader-arrival-heading">
           <BookOpenIcon aria-hidden="true" />
           <h2 id="new-arrivals-title">New arrivals</h2>

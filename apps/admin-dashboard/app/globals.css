@@ -203,6 +203,9 @@ button { font: inherit; }
 .terminal-modal-backdrop { animation: terminal-backdrop-in .18s ease-out; }
 .terminal-modal-panel { animation: terminal-panel-in .28s cubic-bezier(.22, 1, .36, 1); }
 @media (prefers-reduced-motion: reduce) { .terminal-modal-backdrop, .terminal-modal-panel { animation: none; } }
+@keyframes reader-card-scan { 0%, 100% { top: 18%; } 50% { top: 82%; } }
+.reader-card-scanner-line { top: 50%; animation: reader-card-scan 2.8s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .reader-card-scanner-line { animation: none; } }
 
 .admin-topbar { box-shadow: 0 4px 18px rgba(84,56,34,.06); }
 
