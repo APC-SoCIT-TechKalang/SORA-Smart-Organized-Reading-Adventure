@@ -22,6 +22,7 @@ import { normalizeAgeRating } from "../../lib/age-rating";
 import { normalizeGenreLabels } from "../../../../shared/catalog-genres";
 import { AgeRatingSelect } from "./AgeRatingSelect";
 import { ArchivedEditionNotice } from "./ArchivedEditionNotice";
+import { CoverFinder } from "./CoverFinder";
 import { SeriesSelector } from "./SeriesSelector";
 import { LookupActivity } from "./LookupActivity";
 

@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { catalogProviderFetch } from "../../../../lib/catalog-provider-fetch";
+import { archiveEdition } from "./archive-provider";
 import { createClient } from "@supabase/supabase-js";
 import { standardCatalogTitle } from "../../../../lib/catalog-title";
 import {
@@ -102,7 +104,7 @@ async function googleBooks(isbn: string): Promise<SourceResult> {
   url.searchParams.set("maxResults", "10");
   if (process.env.GOOGLE_BOOKS_API_KEY)
     url.searchParams.set("key", process.env.GOOGLE_BOOKS_API_KEY);
-  const response = await fetch(url, {
+  const response = await catalogProviderFetch(url, {
     signal: AbortSignal.timeout(8000),
     next: { revalidate: 86400 },
   });
@@ -131,7 +133,7 @@ async function openLibrary(isbn: string): Promise<SourceResult> {
   // The ISBN endpoint is an edition record. Search results are work-level and
   // can mix the titles and volume numbers of several editions.
   try {
-    const editionResponse = await fetch(`https://openlibrary.org/isbn/${encodeURIComponent(isbn)}.json`, {
+    const editionResponse = await catalogProviderFetch(`https://openlibrary.org/isbn/${encodeURIComponent(isbn)}.json`, {
       headers: openLibraryHeaders, signal: AbortSignal.timeout(8000), next: { revalidate: 86400 },
     });
     if (editionResponse.ok) {
@@ -142,7 +144,7 @@ async function openLibrary(isbn: string): Promise<SourceResult> {
         const authorNames = await Promise.all(authorLinks.slice(0, 3).map(async author => {
           if (!author.key?.startsWith("/authors/")) return "";
           try {
-            const authorResponse = await fetch(`https://openlibrary.org${author.key}.json`, {
+            const authorResponse = await catalogProviderFetch(`https://openlibrary.org${author.key}.json`, {
               headers: openLibraryHeaders, signal: AbortSignal.timeout(5000), next: { revalidate: 86400 },
             });
             if (authorResponse.ok) {
@@ -156,7 +158,7 @@ async function openLibrary(isbn: string): Promise<SourceResult> {
         let description = "";
         if (work?.key?.startsWith("/works/")) {
           try {
-            const workResponse = await fetch(`https://openlibrary.org${work.key}.json`, {
+            const workResponse = await catalogProviderFetch(`https://openlibrary.org${work.key}.json`, {
               headers: openLibraryHeaders, signal: AbortSignal.timeout(5000), next: { revalidate: 86400 },
             });
             if (workResponse.ok) {
@@ -176,7 +178,7 @@ async function openLibrary(isbn: string): Promise<SourceResult> {
     "key,title,subtitle,author_name,publisher,publish_date,first_publish_year,subject,cover_i,isbn",
   );
   url.searchParams.set("limit", "5");
-  const response = await fetch(url, {
+  const response = await catalogProviderFetch(url, {
     headers: openLibraryHeaders,
     signal: AbortSignal.timeout(8000),
     next: { revalidate: 86400 },
@@ -195,7 +197,7 @@ async function openLibrary(isbn: string): Promise<SourceResult> {
   let description = "";
   if (typeof info.key === "string" && info.key.startsWith("/works/")) {
     try {
-      const workResponse = await fetch(
+      const workResponse = await catalogProviderFetch(
         `https://openlibrary.org${info.key}.json`,
         {
           headers: openLibraryHeaders,
@@ -803,7 +805,7 @@ export async function POST(request: NextRequest) {
         genres,
       } : { ...existing, genres, book_genres: undefined };
       existingMetadata = fromFormMetadata(storedForm);
-      if (replacementSchema && existing.archived_at) {
+      if (replacementSchema && existing.archived_at && body.action !== "find-cover") {
         return NextResponse.json({ source: "catalog", existingBookId, archived: true,
           metadata: toFormMetadata(existingMetadata), coverCandidates: existingMetadata.coverUrls,
           warnings: ["Existing archived edition. Restore it before adding physical copies. Existing copy statuses are preserved."],
@@ -839,10 +841,23 @@ export async function POST(request: NextRequest) {
         console.error("Catalog source failure", { isbn: canonicalIsbn, source: lookupProviders[index].name, reason: outcome.reason instanceof Error ? outcome.reason.message : "request failed" });
       }
     }
+    if (!found.length && !existingMetadata) {
+      const recovered = await archiveEdition(canonicalIsbn);
+      if (recovered) found.push({ metadata: recovered, source: "Internet Archive", status: 200 });
+    }
     const failure = catalogFailure(attempts, found.length + (existingMetadata ? 1 : 0));
     if (failure) return NextResponse.json({ error: failure.error }, { status: failure.status });
     const primary = found[0]?.metadata ?? existingMetadata!;
     const merged = mergeMetadata(primary, ...found.slice(1).map((result) => result.metadata!), ...(existingMetadata && primary !== existingMetadata ? [existingMetadata] : []));
+    if (body.action === "find-cover") {
+      let urls = await validatedCoverUrls([...(existingMetadata?.coverUrls ?? []), ...merged.coverUrls,
+        `https://images.randomhouse.com/cover/${canonicalIsbn}`]);
+      if (!urls.length) {
+        const recovered = await archiveEdition(canonicalIsbn);
+        if (recovered) urls = await validatedCoverUrls(recovered.coverUrls);
+      }
+      return NextResponse.json({ coverCandidates: urls, isbn: canonicalIsbn, message: urls.length ? "Edition-linked covers found. Review before selecting." : "No usable edition-linked cover was returned. Upload a cover or provide a URL." });
+    }
     const initialIdentity = resolveEditionIdentity(merged, found.slice(1).map(result => result.metadata!));
     const base = initialIdentity.metadata;
     const sources = found.map((result) => result.source);
@@ -1023,7 +1038,12 @@ export async function POST(request: NextRequest) {
     // Validate covers before calculating review fields. A provider placeholder
     // must be treated as missing, so the UI can offer title search or upload.
     let coverCandidates = await validatedCoverUrls([...normalized.coverUrls,
+      `https://images.randomhouse.com/cover/${canonicalIsbn}`,
       `https://covers.openlibrary.org/b/isbn/${encodeURIComponent(normalized.isbn13)}-L.jpg?default=false`]);
+    if (!coverCandidates.length) {
+      const recovered = await archiveEdition(canonicalIsbn);
+      if (recovered) coverCandidates = await validatedCoverUrls(recovered.coverUrls);
+    }
     metadata.cover_image_url = coverCandidates[0] ?? "";
     fieldSources.cover_image_url = coverCandidates.length ? (fieldSources.cover_image_url || sources[0]) : "";
 

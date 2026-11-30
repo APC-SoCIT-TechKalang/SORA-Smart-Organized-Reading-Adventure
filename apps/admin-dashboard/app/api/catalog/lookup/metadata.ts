@@ -240,6 +240,12 @@ function coverDimensions(bytes: Uint8Array, type: string) {
     return { width: view.getUint32(16), height: view.getUint32(20) };
   if (type.includes("gif") && bytes.length >= 10)
     return { width: view.getUint16(6, true), height: view.getUint16(8, true) };
+  if (type.includes("webp") && bytes.length >= 30) {
+    const chunk = String.fromCharCode(...bytes.slice(12, 16));
+    if (chunk === "VP8X") return { width: 1 + bytes[24] + (bytes[25] << 8) + (bytes[26] << 16), height: 1 + bytes[27] + (bytes[28] << 8) + (bytes[29] << 16) };
+    if (chunk === "VP8 ") return { width: view.getUint16(26, true) & 0x3fff, height: view.getUint16(28, true) & 0x3fff };
+    if (chunk === "VP8L" && bytes[20] === 0x2f) return { width: 1 + (view.getUint32(21, true) & 0x3fff), height: 1 + ((view.getUint32(21, true) >> 14) & 0x3fff) };
+  }
   if ((type.includes("jpeg") || type.includes("jpg")) && bytes.length >= 4) {
     let offset = 2;
     while (offset + 8 < bytes.length) {
@@ -255,11 +261,14 @@ function coverDimensions(bytes: Uint8Array, type: string) {
   return null;
 }
 
+const checkedCovers = new Map<string, { value: string; expires: number }>();
 export async function validateCoverUrl(
   url: string,
   request: typeof fetch = fetch,
 ) {
   if (!/^https:\/\//i.test(url)) return "";
+  const cached = request === fetch ? checkedCovers.get(url) : undefined;
+  if (cached && cached.expires > Date.now()) return cached.value;
   if (/(?:no[-_ ]?(?:image|cover|photo)|image[-_ ]?(?:unavailable|not[-_ ]?found)|placeholder|default[-_ ]?(?:book|cover))/i.test(url)) return "";
   try {
     const response = await request(url, {
@@ -273,8 +282,13 @@ export async function validateCoverUrl(
     }
     const bytes = new Uint8Array(await response.arrayBuffer());
     const dimensions = coverDimensions(bytes, type.toLowerCase());
-    const valid = bytes.length >= 512 && (!dimensions || (dimensions.width >= 120 && dimensions.height >= 160));
-    return valid ? response.url || url : "";
+    const valid = bytes.length >= 512 && dimensions && dimensions.width >= 120 && dimensions.height >= 160;
+    const value = valid ? response.url || url : "";
+    if (request === fetch) {
+      if (checkedCovers.size >= 1000) checkedCovers.delete(checkedCovers.keys().next().value as string);
+      checkedCovers.set(url, { value, expires: Date.now() + (value ? 3600000 : 30000) });
+    }
+    return value;
   } catch { return ""; }
 }
 

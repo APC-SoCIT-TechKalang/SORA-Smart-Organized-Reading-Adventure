@@ -9,6 +9,7 @@ import { normalizeAgeRating } from "../../lib/age-rating";
 import type { Shelf } from "./dashboard-data";
 import { AgeRatingSelect } from "./AgeRatingSelect";
 import { ArchivedEditionNotice } from "./ArchivedEditionNotice";
+import { CoverFinder, findEditionCovers } from "./CoverFinder";
 import { SeriesSelector } from "./SeriesSelector";
 import { printBookLabels, type BookLabel } from "./BookBarcodeLabels";
 import { LookupActivity } from "./LookupActivity";
@@ -135,6 +136,13 @@ export function BulkAddBooks({ data, close, run }:Props) {
     finally{setBusy(false);setPendingIsbns([]);}
   };
 
+  const retryMissingCovers=async()=>{
+    if(busy)return;
+    const missing=[...new Set(rows.filter(row=>!row.cover_image_url&&!row.existingBookId).map(row=>row.isbn))];
+    setBusy(true);setError("");let cursor=0, recovered=0;
+    try{await Promise.all(Array.from({length:Math.min(3,missing.length)},async()=>{while(cursor<missing.length){const isbn=missing[cursor++];try{const urls=await findEditionCovers(isbn);if(urls.length){recovered++;setRows(current=>current.map(row=>row.isbn===isbn&&!row.cover_image_url?{...row,cover_image_url:urls[0],coverCandidates:urls}:row));}}catch{/* Other queue entries keep their metadata. */}}}));setNotice(`Recovered covers for ${recovered} of ${missing.length} ISBNs. Review the selected images before saving.`);}finally{setBusy(false);}
+  };
+
   const retryLookup=async(isbn:string)=>{
     if(busy)return;
     requestIds.current=[];
@@ -227,6 +235,7 @@ export function BulkAddBooks({ data, close, run }:Props) {
       {mode==="collection"&&rows.length>0&&importRemaining>0&&<div role="status" className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#ead3b2] bg-[#fff7e9] p-3 text-[11px] text-[#795a42]"><span>{autoImportPaused.current?"Metadata checks paused.":"Checking"} {importRemaining} remaining ISBN{importRemaining===1?"":"s"}{autoImportPaused.current?"":" in the background."}</span>{autoImportPaused.current&&<button type="button" onClick={()=>{autoImportPaused.current=false;void enrichImported();}} className="rounded-lg border border-[#c98a45] px-3 py-2 font-bold text-[#8a481d]">Retry checks</button>}</div>}
       {busy&&pendingIsbns.length>0&&<LookupActivity completed={completedLookups} total={completedLookups+pendingIsbns.length}/>}{rows.some(row=>!row.existingBookId&&(Boolean(row.reviewReasons?.length)||!row.title||!row.author||!row.genre||!row.book_type))&&<button type="button" disabled={busy} onClick={()=>void enrichImported(true)} className="mt-2 rounded-lg border border-[#c98a45] px-3 py-2 text-[11px] font-bold text-[#8a481d] disabled:opacity-50">Recheck incomplete books</button>}
       {rows.length>1&&<div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-[#ead3b2] bg-[#fffdf8] p-2.5 text-xs"><label htmlFor="bulk-shelf" className="font-bold">Assign shelf to all</label><select id="bulk-shelf" value={bulkShelf} onChange={event=>setBulkShelf(event.target.value)} className="rounded-lg border border-[#d5aa6c] bg-white px-2 py-2"><option value="">Choose shelf</option>{shelves.map(shelf=><option key={shelf}>{shelf}</option>)}</select><button type="button" disabled={busy||!bulkShelf} onClick={()=>{requestIds.current=[];setRows(current=>current.map(row=>({...row,shelf_location:bulkShelf})));}} className="rounded-lg border border-[#d5aa6c] px-3 py-2 font-bold text-[#8a481d] disabled:opacity-50">Apply to all</button></div>}
+      <button type="button" disabled={busy} onClick={()=>void retryMissingCovers()} className="mt-3 min-h-10 rounded-lg border border-[#c98a45] px-3 text-xs font-bold disabled:opacity-50">Retry Missing Covers</button>
       <div className="mt-3 grid grid-cols-3 border-b border-[#ead3b2] pb-3 text-xs"><Stat value={copies} label="Total copies"/><Stat value={rows.length-invalidCount} label="Ready" tone="text-[#16855b]"/><Stat value={invalidCount} label="Needs review" tone="text-[#c45118]"/></div>
       {(rows.length>0||pendingIsbns.length>0)&&<div className="flex flex-wrap items-center gap-2 border-b border-[#ead3b2] py-2 text-xs"><label className="flex min-h-10 items-center gap-2"><input type="checkbox" disabled={Boolean(progress)} aria-label="Select all queued books" checked={rows.length>0&&rows.every(row=>Boolean(row.queueId&&selectedIds.includes(row.queueId)))} onChange={event=>setSelectedIds(event.target.checked?rows.map(row=>row.queueId!).filter(Boolean):[])} /> Select all</label><span className="text-[#86684e]">{selectedIds.length} selected</span><button type="button" disabled={!selectedIds.length||Boolean(progress)} onClick={()=>setRemoving({ids:selectedIds,pending:[]})} className="min-h-10 rounded-lg border border-rose-300 px-3 font-semibold text-rose-700 disabled:opacity-40">Remove selected</button><button type="button" disabled={Boolean(progress)} onClick={()=>setRemoving({ids:rows.map(row=>row.queueId!).filter(Boolean),pending:pendingIsbns})} className="min-h-10 rounded-lg border border-rose-300 px-3 font-semibold text-rose-700 disabled:opacity-40">Clear queue</button></div>}
       {notice&&<p role="status" className="mt-2 text-xs text-emerald-700">{notice}</p>}
@@ -272,6 +281,7 @@ function QueueCard({row,index,shelves,showError,expanded,toggle,edit,selected,se
         <label className="text-[10px] font-bold uppercase tracking-[.12em] text-[#765640]">Format<select value={row.format} disabled={catalogLocked} onChange={event=>edit(index,"format",event.target.value)} className={`${field} mt-1`}><option>Physical</option></select></label><Input label="Cover image URL" value={row.cover_image_url||""} disabled={catalogLocked} onChange={value=>edit(index,"cover_image_url",value)}/>
       </div>
       <Textarea label="Synopsis" value={row.description} disabled={catalogLocked} placeholder="Description shown on the book detail screen..." onChange={value=>edit(index,"description",value)}/>
+      {!catalogLocked && <CoverFinder isbn={row.isbn} onSelect={url=>edit(index,"cover_image_url",url)} />}
       {!catalogLocked && <QueueCoverUpload onUploaded={url => edit(index,"cover_image_url",url)} />}
       <p className="mb-3 mt-5 font-serif text-base text-[#65432d]">Physical copy</p>
       <div className="grid gap-3 sm:grid-cols-2"><Input label="Copies" value={String(row.quantity)} type="number" onChange={value=>edit(index,"quantity",Number(value))}/><label className="text-[10px] font-bold uppercase tracking-[.12em] text-[#765640]">Shelf<select value={row.shelf_location} onChange={event=>edit(index,"shelf_location",event.target.value)} className={`${field} mt-1`}><option value="">Select shelf</option>{shelves.map(value=><option key={value}>{value}</option>)}</select></label><Input label="Condition" value={row.condition_notes||""} placeholder="e.g. New" onChange={value=>edit(index,"condition_notes",value)}/><Input label="Acquisition date" value={row.acquisition_date||""} type="date" onChange={value=>edit(index,"acquisition_date",value)}/></div>

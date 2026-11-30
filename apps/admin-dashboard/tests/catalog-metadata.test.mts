@@ -2,6 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { catalogFailure, completeIsbn13, emptyBookMetadata, googleAdapter, isbn13, jikanAdapter, mergeMangaEnrichment, normalizeIsbn, numericAgeRating, openLibraryAdapter, parseEditionTitle, professionalSynopsis, resolveEditionIdentity, suggestedAgeRating, titleMatches, toFormMetadata, validIsbn, validateCoverUrl } from '../app/api/catalog/lookup/metadata.ts';
 
+test('cover validation requires readable dimensions and rejects small WebP placeholders', async () => {
+  const webp = new Uint8Array(600);
+  webp.set(new TextEncoder().encode('VP8X'), 12);
+  webp[24] = 199; webp[27] = 43; webp[28] = 1;
+  const request = async () => new Response(webp, { headers: { 'content-type': 'image/webp' } });
+  assert.equal(await validateCoverUrl('https://example.test/edition.webp', request), 'https://example.test/edition.webp');
+  webp[24] = 59; webp[27] = 39; webp[28] = 0;
+  assert.equal(await validateCoverUrl('https://example.test/small.webp', request), '');
+  assert.equal(await validateCoverUrl('https://example.test/unknown.avif', async () => new Response(new Uint8Array(600), { headers: { 'content-type': 'image/avif' } })), '');
+});
+
 test('validates ISBN-13, ISBN-10, checksum failures, and scanner formatting', () => {
   assert.equal(normalizeIsbn('978-1-64651-654-4\r\n'), '9781646516544');
   assert.equal(validIsbn('9781646516544'), true);
