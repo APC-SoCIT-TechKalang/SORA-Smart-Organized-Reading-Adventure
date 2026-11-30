@@ -163,7 +163,7 @@ function editionParts(title: string, subtitle: string, info: RecordValue) {
   const evidence = [titleParts.volume, seriesParts?.volume ?? "", structuredVolume(info)].filter(Boolean);
   return {
     fullTitle,
-    series: titleParts.series || seriesParts?.series || "",
+    series: seriesParts?.series || seriesValues.find(Boolean) || titleParts.series || "",
     volume: new Set(evidence).size > 1 ? "" : evidence[0] ?? "",
     range: titleParts.collectedVolumeRange,
   };

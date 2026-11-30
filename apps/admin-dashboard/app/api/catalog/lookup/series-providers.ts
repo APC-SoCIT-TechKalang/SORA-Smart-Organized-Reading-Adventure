@@ -22,6 +22,7 @@ export async function aniList(
     }
   }`;
   const response = await catalogProviderFetch("https://graphql.anilist.co", {
+    cacheResponse: false,
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({ query, variables: { search } }),
