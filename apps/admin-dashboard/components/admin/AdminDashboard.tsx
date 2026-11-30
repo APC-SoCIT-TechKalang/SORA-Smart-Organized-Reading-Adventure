@@ -1,6 +1,6 @@
 "use client";
 import { subscribeLibraryChanges } from "../../../../shared/library-sync";
-import { afterReportingBaseline, inManilaMonth } from "../../../../shared/reporting-baseline";
+import { inManilaMonth } from "../../../../shared/reporting-period";
 
 import { createPortal } from "react-dom";
 
@@ -400,10 +400,14 @@ function Overview({
   ) => Promise<boolean>;
 }) {
   const returned = data.copies.filter((copy) => copy.status === "RETURN_CART");
+  const monthlyReads = new Map<number, number>();
+  for (const log of data.logs) {
+    if (inManilaMonth(log.started_at)) monthlyReads.set(log.book_id, (monthlyReads.get(log.book_id) ?? 0) + 1);
+  }
   const leaders = data.books.filter(book => !book.archived_at)
     .map((book) => ({
       book,
-      reads: data.logs.filter((log) => log.book_id === book.book_id && inManilaMonth(log.started_at) && afterReportingBaseline(log.started_at, process.env.NEXT_PUBLIC_ANALYTICS_BASELINE_AT)).length,
+      reads: monthlyReads.get(book.book_id) ?? 0,
     }))
     .filter(item => item.reads > 0)
     .sort((a, b) => b.reads - a.reads || a.book.book_id - b.book.book_id)

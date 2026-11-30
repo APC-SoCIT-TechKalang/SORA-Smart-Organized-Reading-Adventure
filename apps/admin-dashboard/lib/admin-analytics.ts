@@ -1,4 +1,3 @@
-import { afterReportingBaseline } from "../../../shared/reporting-baseline.ts";
 import { normalizeGenreLabels } from "../../../shared/catalog-genres.ts";
 import { standardCatalogTitle } from "./catalog-title.ts";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -84,7 +83,7 @@ export async function loadAnalytics(client: SupabaseClient, period: Period) {
   for (const session of sessions) {
     if (session.user_id) unique.add(session.user_id);
     const book = bookById.get(copyById.get(session.copy_id ?? -1)?.book_id ?? -1);
-    if (book && !book.archived_at && afterReportingBaseline(session.borrow_date, process.env.NEXT_PUBLIC_ANALYTICS_BASELINE_AT)) {
+    if (book && !book.archived_at) {
       counts.set(book.book_id, (counts.get(book.book_id) ?? 0) + 1);
       for (const genre of normalizeGenreLabels(book.book_genre ?? "")) genres.set(genre, (genres.get(genre) ?? 0) + 1);
     }
@@ -98,7 +97,7 @@ export async function loadAnalytics(client: SupabaseClient, period: Period) {
   for (const redemption of redemptions) if (redemption.redemption_status !== "CANCELLED") { const name = redemption.rewards?.reward_name ?? `Reward ${redemption.reward_id}`; rewardCounts.set(name, (rewardCounts.get(name) ?? 0) + 1); }
   return {
     period: { ...period, timezone: ZONE }, refreshedAt: new Date().toISOString(), unavailable,
-    definitions: `Active title rankings and genre activity use reporting baseline ${process.env.NEXT_PUBLIC_ANALYTICS_BASELINE_AT || "not configured"}. Historical totals remain scoped to the selected period. A reading session is a session started in this period. Minutes use completed sessions' borrow/return timestamps. Genre counts may include a session in multiple genres. Quest and reward counts are all-time because dated completion data is unavailable in this snapshot. Popularity means recorded sessions, not reader preference or circulation demand.`,
+    definitions: `Active title rankings and genre activity include eligible active catalog books within the selected reporting period. Historical totals remain scoped to the selected period. A reading session is a session started in this period. Minutes use completed sessions' borrow/return timestamps. Genre counts may include a session in multiple genres. Quest and reward counts are all-time because dated completion data is unavailable in this snapshot. Popularity means recorded sessions, not reader preference or circulation demand.`,
     sessions: unavailable.includes("sessions") ? null : sessions.length, completedSessions: unavailable.includes("sessions") ? null : completed, readingMinutes: unavailable.includes("sessions") ? null : minutes, averageReadingMinutes: unavailable.includes("sessions") || !completed ? null : Math.round(minutes / completed),
     uniqueReaders: unavailable.includes("sessions") ? null : unique.size, activeSessionsNow: activeCount,
     mostUsed: ranked.filter(item => item.sessions > 0), leastUsed: [...ranked].sort((a, b) => a.sessions - b.sessions || a.title.localeCompare(b.title)),

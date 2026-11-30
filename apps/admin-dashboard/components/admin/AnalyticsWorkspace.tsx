@@ -1,6 +1,5 @@
 "use client";
 import { normalizeGenreLabels } from "../../../../shared/catalog-genres";
-import { afterReportingBaseline } from "../../../../shared/reporting-baseline";
 
 
 import { FormEvent, type ReactNode, useMemo, useState } from "react";
@@ -50,7 +49,7 @@ export function AnalyticsWorkspace({ data }: { data: DashboardData }) {
     const logs = data.logs.filter(log => within(log.started_at, range.start, range.end) && (genreFilter === "All genres" || matchingBookIds.has(log.book_id)));
     const visits = data.visits.filter(visit => within(visit.checked_in_at, range.start, range.end));
     const counts = new Map<number, number>();
-    logs.filter(log => afterReportingBaseline(log.started_at, process.env.NEXT_PUBLIC_ANALYTICS_BASELINE_AT)).forEach(log => counts.set(log.book_id, (counts.get(log.book_id) ?? 0) + 1));
+    logs.forEach(log => counts.set(log.book_id, (counts.get(log.book_id) ?? 0) + 1));
     const books = data.books.filter(book => matchingBookIds.has(book.book_id)).map(book => ({ id: book.book_id, title: book.title, author: book.author ?? "Unknown author", genre: cleanGenre(book.book_genres.map(item => item.genre).join(", ")), sessions: counts.get(book.book_id) ?? 0 }));
     const mostUsed = [...books].filter(book => book.sessions > 0).sort((a, b) => b.sessions - a.sessions || a.title.localeCompare(b.title)).slice(0, 5);
     const leastUsed = [...books].sort((a, b) => a.sessions - b.sessions || a.title.localeCompare(b.title)).slice(0, 5);

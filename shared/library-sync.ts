@@ -18,7 +18,7 @@ export function subscribeLibraryChanges(client: LibraryClient, refresh: () => Pr
   };
   const schedule = () => { clearTimeout(timer); timer = setTimeout(() => void flush(), 300); };
   const channel = client.channel(`library-sync-${Math.random().toString(36).slice(2)}`);
-  for (const table of ['library_data_revision', 'books', 'book_copies', 'sessions', 'seats', 'users', 'quests', 'user_quests']) {
+  for (const table of ['terminal_card_sync', 'books', 'book_copies', 'sessions', 'seats', 'users', 'quests', 'user_quests']) {
     channel.on('postgres_changes', { event: '*', schema, table }, schedule);
   }
   channel.subscribe(status => {

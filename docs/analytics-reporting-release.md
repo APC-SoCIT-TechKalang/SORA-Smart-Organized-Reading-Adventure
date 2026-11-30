@@ -1,37 +1,44 @@
-# Analytics reporting and synchronization
+﻿# Active analytics and library synchronization
 
-## Reporting baseline
+## Active analytics
 
-Set `NEXT_PUBLIC_ANALYTICS_BASELINE_AT` on the Admin Vercel environment to an
-approved ISO timestamp with timezone, then redeploy. For example,
-`2026-12-01T00:00:00+08:00` starts active rankings at midnight in Manila.
-Configure Preview first. Production configuration requires approval.
+Most Read Books, Least Read Books and Genre Activity include active catalog books
+within the selected reporting period. Most Read This Month uses the Manila calendar
+month. Archived books are excluded automatically. Restoring a book makes its
+existing activity eligible again. Active books retain their recorded statistics.
 
-The setting applies to most-read and least-read rankings and genre activity,
-including BON Analytics. The overview also restricts its ranking to the current
-Manila calendar month. Least-read includes active catalog books with zero new
-sessions. Recorded sessions, minutes, points, checkout records and historical
-totals are retained. Unset the setting and redeploy to undo the reporting reset.
-An unset or invalid value leaves activity included.
+No reset timestamp or environment variable is required. The old
+`NEXT_PUBLIC_ANALYTICS_BASELINE_AT` setting is ignored and may be removed from
+Vercel at convenience. Historical session totals, minutes, points, quests and
+payments are unaffected. Reports continue to use their selected dates.
 
-## Realtime prerequisite
+## Synchronization
 
-Review `supabase/replacement/050_library_realtime_invalidation.sql` before applying
-it to an approved test database. It adds a public revision counter and statement
-triggers. The counter contains no reader details. Existing table policies remain
-in force. The script has not been applied by this release.
+Both applications retain coalesced Supabase Postgres Changes subscriptions,
+serialized refreshes, reconnect refreshes, visibility refreshes and a 60-second
+visible-tab fallback. They listen to the existing `terminal_card_sync` signal
+alongside books, copies, sessions, seats, users, quests and user quests.
 
-After approval, apply the script to the intended environment and open two sessions.
-Use existing normal workflows to verify seat reservation/release, borrowing,
-returning, shelving, checkout payments, archive and restore. Confirm that the other
-session updates automatically. Do not register copies or alter production records
-solely for testing. Without the publication prerequisite, authorized events already
-published can still invalidate data and a 60-second visible-tab fallback remains.
+Migration 050 is not required and its unexecuted draft has been removed. Migration
+023 already publishes the terminal signal for card and user changes. It does not
+signal every book, seat or session change. Direct table events deliver immediate
+refreshes only when their tables are published and the subscriber's RLS permissions
+allow the event. Private copy and session records must retain their access policies.
 
-## Verification limits
+No database change is required for automatic refresh with the fallback. If immediate
+delivery is required for every authorized table event, an administrator must verify
+publication membership in Supabase Realtime. Enabling additional table publications
+requires approval. Public readers may still rely on the fallback where RLS prevents
+direct events. Do not relax RLS to accelerate a refresh.
 
-Automated tests and builds verify calculations and compilation. Authenticated
-cross-device event delivery, production publication membership and runtime RLS
-visibility require deployment access. A successful build does not establish those
-conditions. Existing metadata with no meaningful genre remains Uncategorized and
-requires a librarian-approved metadata correction.
+If the earlier optional migration was applied separately, this release does not
+drop its database table or triggers. They can remain while a separate cleanup is
+reviewed.
+
+## Verification
+
+Regression tests cover archive exclusion, restored eligibility, retained historical
+totals, ignored legacy timestamps, Manila month boundaries and coalesced refreshes.
+Use two authenticated browser sessions in Preview to check seat reservation/release,
+returning, shelving, checkout, archive and restore through normal workflows.
+Runtime publication membership and cross-session event delivery require live access.

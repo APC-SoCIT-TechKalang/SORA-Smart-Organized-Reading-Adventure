@@ -12,9 +12,10 @@ test("analytics periods use Manila calendar days and preserve follow-up context"
   assert.deepEqual(followUp, month);
 });
 
-test('active rankings respect baseline and archive status while historical totals survive', async () => {
+test('active rankings retain all eligible activity and exclude archived books while historical totals survive', async () => {
   const previous = process.env.NEXT_PUBLIC_ANALYTICS_BASELINE_AT;
-  process.env.NEXT_PUBLIC_ANALYTICS_BASELINE_AT = '2026-12-01T00:00:00+08:00';
+  // An obsolete deployment setting must no longer hide recorded activity.
+  process.env.NEXT_PUBLIC_ANALYTICS_BASELINE_AT = '2030-01-01T00:00:00+08:00';
   const books = [
     {book_id:1, title:'Future Story 1', series_name:'Future Story', volume_number:1, book_type:'Manga', archived_at:null, book_genre:'action, fantasy'},
     {book_id:2, title:'Archived Story', archived_at:'2026-12-01', book_genre:'Horror'},
@@ -31,11 +32,16 @@ test('active rankings respect baseline and archive status while historical total
     const result = await loadAnalytics(client as unknown as Parameters<typeof loadAnalytics>[0], {start:'2026-11-01',end:'2027-01-01',label:'Test'});
     assert.equal(result.sessions, 3);
     assert.equal(result.readingMinutes, 3);
-    assert.equal(result.mostUsed[0].sessions, 1);
+    assert.equal(result.mostUsed[0].sessions, 2);
     assert.equal(result.mostUsed[0].title, 'Future Story, Vol. 1');
     assert.equal(result.leastUsed[0].id, 3);
     assert.ok(!result.genres.some(item => item.genre === 'Horror'));
     assert.equal(result.inventory.onShelf, 1);
+    books[1].archived_at = null;
+    const restored = await loadAnalytics(client as unknown as Parameters<typeof loadAnalytics>[0], {start:'2026-11-01',end:'2027-01-01',label:'Test'});
+    assert.equal(restored.mostUsed.find(book => book.id === 2)?.sessions, 1);
+    assert.ok(restored.genres.some(item => item.genre === 'Horror'));
+    assert.equal(restored.sessions, 3);
   } finally {
     if (previous === undefined) delete process.env.NEXT_PUBLIC_ANALYTICS_BASELINE_AT;
     else process.env.NEXT_PUBLIC_ANALYTICS_BASELINE_AT = previous;
