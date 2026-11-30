@@ -1,4 +1,7 @@
 "use client";
+import { normalizeGenreLabels } from "../../../../shared/catalog-genres";
+import { afterReportingBaseline } from "../../../../shared/reporting-baseline";
+
 
 import { FormEvent, type ReactNode, useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -19,54 +22,43 @@ type Analytics = {
 };
 type ChatMessage = { id: number; from: "bon" | "admin"; text: string };
 
-const startOfDay = (value: Date) => { const next = new Date(value); next.setHours(0, 0, 0, 0); return next; };
-const endOfDay = (value: Date) => { const next = new Date(value); next.setHours(23, 59, 59, 999); return next; };
-const inputDate = (value: Date) => value.toISOString().slice(0, 10);
+const startOfDay = (value: Date) => new Date(`${inputDate(value)}T00:00:00+08:00`);
+const endOfDay = (value: Date) => new Date(`${inputDate(value)}T23:59:59.999+08:00`);
+const inputDate = (value: Date) => new Intl.DateTimeFormat("en-CA", {timeZone:"Asia/Manila", year:"numeric", month:"2-digit", day:"2-digit"}).format(value);
 const within = (value: string | null, start: Date, end: Date) => { if (!value) return false; const date = new Date(value); return !Number.isNaN(date.getTime()) && date >= start && date <= end; };
 const csvCell = (value: unknown) => `"${String(value ?? "").replaceAll('"', '""')}"`;
-const genreRules: [string, RegExp][] = [
-  ["Action", /\baction\b/i], ["Adventure", /\badventure\b/i], ["Comedy", /\b(comedy|humou?r|funny)\b/i],
-  ["Drama", /\bdrama\b/i], ["Fantasy", /\bfantasy\b/i], ["Horror", /\bhorror\b/i],
-  ["Mystery", /\b(mystery|detective)\b/i], ["Romance", /\bromance\b/i],
-  ["Science Fiction", /\b(science fiction|sci[- ]?fi)\b/i], ["Slice of Life", /\bslice of life\b/i],
-  ["Sports", /\bsports?\b/i], ["Historical", /\bhistorical\b/i],
-  ["Psychological", /\bpsychological\b/i], ["Supernatural", /\bsupernatural\b/i],
-  ["Thriller", /\bthriller\b/i], ["Young Adult", /\byoung adult\b/i],
-];
-function cleanGenre(raw: string | undefined) {
-  if (!raw) return "Uncategorized";
-  return genreRules.find(([, pattern]) => pattern.test(raw))?.[0] ?? "Uncategorized";
-}
+function cleanGenre(raw: string | undefined) { return normalizeGenreLabels(raw ?? "").join(", ") || "Uncategorized"; }
 
 export function AnalyticsWorkspace({ data }: { data: DashboardData }) {
-  const today = useMemo(() => new Date(), []);
+  const todayKey = inputDate(new Date());
+  const today = useMemo(() => new Date(`${todayKey}T12:00:00+08:00`), [todayKey]);
   const [tab, setTab] = useState<Tab>("Dashboard");
   const [preset, setPreset] = useState<Preset>("30 days");
   const [from, setFrom] = useState(inputDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 29)));
   const [to, setTo] = useState(inputDate(today));
   const [category, setCategory] = useState("Book usage");
   const [genreFilter, setGenreFilter] = useState("All genres");
-  const genreOptions = useMemo(() => [...new Set(data.books.map(book => cleanGenre(book.book_genres[0]?.genre)))].sort(), [data.books]);
+  const genreOptions = useMemo(() => [...new Set(data.books.filter(book => !book.archived_at).map(book => cleanGenre(book.book_genres.map(item => item.genre).join(", "))))].sort(), [data.books]);
   const range = useMemo(() => {
-    if (preset === "Custom") return { start: startOfDay(new Date(`${from}T00:00:00`)), end: endOfDay(new Date(`${to}T00:00:00`)) };
+    if (preset === "Custom") return { start: startOfDay(new Date(`${from}T00:00:00+08:00`)), end: endOfDay(new Date(`${to}T00:00:00+08:00`)) };
     const days = preset === "Today" ? 1 : preset === "7 days" ? 7 : 30;
-    return { start: startOfDay(new Date(today.getFullYear(), today.getMonth(), today.getDate() - days + 1)), end: endOfDay(today) };
+    return { start: new Date(startOfDay(today).getTime() - (days - 1) * 86400000), end: endOfDay(today) };
   }, [from, preset, to, today]);
 
   const analytics = useMemo<Analytics>(() => {
-    const matchingBookIds = new Set(data.books.filter(book => genreFilter === "All genres" || cleanGenre(book.book_genres[0]?.genre) === genreFilter).map(book => book.book_id));
-    const logs = data.logs.filter(log => within(log.started_at, range.start, range.end) && matchingBookIds.has(log.book_id));
+    const matchingBookIds = new Set(data.books.filter(book => !book.archived_at && (genreFilter === "All genres" || cleanGenre(book.book_genres.map(item => item.genre).join(", ")) === genreFilter)).map(book => book.book_id));
+    const logs = data.logs.filter(log => within(log.started_at, range.start, range.end) && (genreFilter === "All genres" || matchingBookIds.has(log.book_id)));
     const visits = data.visits.filter(visit => within(visit.checked_in_at, range.start, range.end));
     const counts = new Map<number, number>();
-    logs.forEach(log => counts.set(log.book_id, (counts.get(log.book_id) ?? 0) + 1));
-    const books = data.books.filter(book => matchingBookIds.has(book.book_id)).map(book => ({ id: book.book_id, title: book.title, author: book.author ?? "Unknown author", genre: cleanGenre(book.book_genres[0]?.genre), sessions: counts.get(book.book_id) ?? 0 }));
+    logs.filter(log => afterReportingBaseline(log.started_at, process.env.NEXT_PUBLIC_ANALYTICS_BASELINE_AT)).forEach(log => counts.set(log.book_id, (counts.get(log.book_id) ?? 0) + 1));
+    const books = data.books.filter(book => matchingBookIds.has(book.book_id)).map(book => ({ id: book.book_id, title: book.title, author: book.author ?? "Unknown author", genre: cleanGenre(book.book_genres.map(item => item.genre).join(", ")), sessions: counts.get(book.book_id) ?? 0 }));
     const mostUsed = [...books].filter(book => book.sessions > 0).sort((a, b) => b.sessions - a.sessions || a.title.localeCompare(b.title)).slice(0, 5);
     const leastUsed = [...books].sort((a, b) => a.sessions - b.sessions || a.title.localeCompare(b.title)).slice(0, 5);
     const genreCounts = new Map<string, number>();
-    books.forEach(book => genreCounts.set(book.genre, (genreCounts.get(book.genre) ?? 0) + book.sessions));
+    books.forEach(book => book.genre.split(", ").forEach(genre => genreCounts.set(genre, (genreCounts.get(genre) ?? 0) + book.sessions)));
     const genres = [...genreCounts].map(([genre, sessions]) => ({ genre, sessions })).filter(item => item.sessions > 0).sort((a, b) => b.sessions - a.sessions).slice(0, 6);
     const days = new Map<string, { sessions: number; minutes: number }>();
-    logs.forEach(log => { const key = log.started_at.slice(0, 10); const value = days.get(key) ?? { sessions: 0, minutes: 0 }; value.sessions++; value.minutes += log.total_reading_minutes ?? 0; days.set(key, value); });
+    logs.forEach(log => { const key = inputDate(new Date(log.started_at)); const value = days.get(key) ?? { sessions: 0, minutes: 0 }; value.sessions++; value.minutes += log.total_reading_minutes ?? 0; days.set(key, value); });
     const daily = [...days].sort(([a], [b]) => a.localeCompare(b)).map(([day, value]) => ({ day: new Date(`${day}T00:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" }), ...value }));
     const completed = logs.filter(log => Boolean(log.returned_at));
     const minutes = completed.reduce((sum, log) => sum + (log.total_reading_minutes ?? 0), 0);

@@ -1,7 +1,8 @@
+import { subscribeLibraryChanges } from "../../../../shared/library-sync";
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useGame } from '../contexts/GameContext';
 import { replacementApi } from '../lib/replacement-library';
-import { errorMessage } from '../lib/supabase';
+import { database, errorMessage } from '../lib/supabase';
 import { LibrarySeatMap } from './LibrarySeatMap';
 
 type Seat = { seat_id: number; seat_number: number; seat_area: string; seat_status: string };
@@ -62,9 +63,8 @@ export function KioskReading() {
       finally { inFlight = false; }
     };
     void update();
-    // Polling works without requiring Supabase Realtime publication changes.
-    const timer = window.setInterval(() => void update(), 3000);
-    return () => { stopped = true; window.clearInterval(timer); };
+    const unsubscribe = subscribeLibraryChanges(database(), update);
+    return () => { stopped = true; unsubscribe(); };
   }, [load]);
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
   useEffect(() => {

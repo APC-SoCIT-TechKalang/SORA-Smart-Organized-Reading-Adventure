@@ -1,7 +1,8 @@
+import { standardCatalogTitle } from "../../lib/catalog-title";
 import { database, readReplacementRows } from "../../lib/supabase";
 import { normalizeGenreLabels } from '../../../../shared/catalog-genres';
 
-export type Book = { book_id: number; title: string; series_name?: string | null; author: string | null; author_firstname: string; author_lastname: string; original_title: string | null; romanized_title: string | null; alternative_titles?: string[]; contributors?: string | null; isbn: string | null; volume_number: number | null; publisher: string | null; publication_date: string | null; imprint: string | null; book_type: string; description: string | null; age_rating: number; demographic: string | null; themes: string | null; cover_image_url: string | null; acquisition_status: string; book_genres: { genre: string }[]; book_copies: { copy_id: number; status: string; identifier_value: string }[] };
+export type Book = { book_id: number; archived_at?: string | null; title: string; series_name?: string | null; author: string | null; author_firstname: string; author_lastname: string; original_title: string | null; romanized_title: string | null; alternative_titles?: string[]; contributors?: string | null; isbn: string | null; volume_number: number | null; publisher: string | null; publication_date: string | null; imprint: string | null; book_type: string; description: string | null; age_rating: number; demographic: string | null; themes: string | null; cover_image_url: string | null; acquisition_status: string; book_genres: { genre: string }[]; book_copies: { copy_id: number; status: string; identifier_value: string }[] };
 export type Copy = { copy_id: number; book_id: number; copy_number: number; identifier_value: string; status: string; condition_notes: string | null; shelf_location: string | null; shelf_id: number | null; returned_to_cart_at: string | null };
 export type Reader = { user_id: string; first_name: string; last_name: string; birthday: string | null; membership_type?: string | null; is_active: boolean; roles: { name: string } | null };
 export type LibraryCard = { librarycard_id: string; user_id: string; librarycard_rfid: string | null; is_active: boolean; deactivated_at: string | null };
@@ -42,14 +43,14 @@ export async function loadDashboardData(): Promise<DashboardData> {
   return loadFixedDashboardData();
 }
 
-export type ReplacementBook = { book_id:number; title:string; series_name:string|null; original_title:string|null; romanized_title:string|null; alternative_titles?:string[]; contributors?:string|null; isbn:string|null; volume_number:number|null; publisher:string|null; publication_date:string|null; imprint:string|null; book_type:string; book_description:string|null; age_rating:number; demographic:string|null; themes:string|null; coverimage_url:string|null; authors:{author_firstname:string;author_lastname:string}|null; book_genre:string|null; book_copies:{copy_id:number;copy_status:string;barcode:string}[] };
+export type ReplacementBook = { book_id:number; archived_at?:string|null; title:string; series_name:string|null; original_title:string|null; romanized_title:string|null; alternative_titles?:string[]; contributors?:string|null; isbn:string|null; volume_number:number|null; publisher:string|null; publication_date:string|null; imprint:string|null; book_type:string; book_description:string|null; age_rating:number; demographic:string|null; themes:string|null; coverimage_url:string|null; authors:{author_firstname:string;author_lastname:string}|null; book_genre:string|null; book_copies:{copy_id:number;copy_status:string;barcode:string}[] };
 export type ReplacementCopy = { copy_id:number; book_id:number; copy_number:number; barcode:string; copy_status:string; shelf_location:string|null; condition_notes:string|null; returned_to_cart_at?:string|null };
 
 const status = (value:string) => value === "In-Shelf" ? "IN_SHELF" : value === "With Reader" ? "WITH_READER" : value === "In Return Cart" ? "RETURN_CART" : value;
 
 export function projectBook(book: ReplacementBook): Book {
   return {
-    book_id: book.book_id, title: book.title, series_name: book.series_name,
+    book_id: book.book_id, archived_at: book.archived_at, title: standardCatalogTitle(book.title, book.series_name ?? "", String(book.volume_number ?? ""), book.book_type), series_name: book.series_name,
     author: book.authors ? `${book.authors.author_firstname} ${book.authors.author_lastname}`.trim() : null,
     author_firstname: book.authors?.author_firstname ?? "", author_lastname: book.authors?.author_lastname ?? "",
     original_title:book.original_title, romanized_title:book.romanized_title, alternative_titles:book.alternative_titles, contributors:book.contributors, isbn:book.isbn, volume_number:book.volume_number,
@@ -76,7 +77,7 @@ type ReplacementRedemption = Redemption;
 
 async function loadFixedDashboardData(): Promise<DashboardData> {
   const [rawBooks, rawCopies, rawReaders, rawLibraryCards, rawSessions, rawQuests, rawEnrollments, questGenerations, rewards, redemptions] = await Promise.all([
-    readReplacementRows<ReplacementBook>("books", "book_id,title,series_name,original_title,romanized_title,alternative_titles,contributors,isbn,volume_number,publisher,publication_date,imprint,book_type,book_description,age_rating,demographic,themes,coverimage_url,authors(author_firstname,author_lastname),book_genre,book_copies(copy_id,copy_status,barcode)", "book_id"),
+    readReplacementRows<ReplacementBook>("books", "book_id,archived_at,title,series_name,original_title,romanized_title,alternative_titles,contributors,isbn,volume_number,publisher,publication_date,imprint,book_type,book_description,age_rating,demographic,themes,coverimage_url,authors(author_firstname,author_lastname),book_genre,book_copies(copy_id,copy_status,barcode)", "book_id"),
     readReplacementRows<ReplacementCopy>("book_copies", "copy_id,book_id,copy_number,barcode,copy_status,shelf_location,condition_notes", "copy_id"),
     readReplacementRows<ReplacementUser>("users", "id,first_name,last_name,birthdate,user_role,is_active,membership_type,membership_rank,remaining_minutes,membership_status,membership_expires_at", "id"),
     readReplacementRows<ReplacementLibraryCard>("librarycard", "librarycard_id,user_id,librarycard_rfid,is_active,deactivated_at", "librarycard_id"),

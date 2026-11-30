@@ -1,5 +1,6 @@
 "use client";
 
+import { subscribeLibraryChanges } from "../../../../shared/library-sync";
 import { useEffect, useState } from "react";
 import { AlertTriangle, ChevronDown } from "lucide-react";
 import { database, errorMessage } from "../../lib/supabase";
@@ -31,8 +32,8 @@ export function InventoryAlerts() {
       setLoading(false);
     };
     void load();
-    const timer = window.setInterval(() => void load(), 10000);
-    return () => { active = false; window.clearInterval(timer); };
+    const unsubscribe = subscribeLibraryChanges(database(), load);
+    return () => { active = false; unsubscribe(); };
   }, [page]);
 
   const pages = Math.max(1, Math.ceil(count / ALERTS_PER_PAGE));

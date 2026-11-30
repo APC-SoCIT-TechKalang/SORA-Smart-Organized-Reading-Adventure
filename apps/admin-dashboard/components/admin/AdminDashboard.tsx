@@ -1,4 +1,7 @@
 "use client";
+import { subscribeLibraryChanges } from "../../../../shared/library-sync";
+import { afterReportingBaseline, inManilaMonth } from "../../../../shared/reporting-baseline";
+
 import { createPortal } from "react-dom";
 
 import {
@@ -117,14 +120,16 @@ export function AdminDashboard() {
   const [catalogueRevision, setCatalogueRevision] = useState(0);
   const [counterOpen, setCounterOpen] = useState(false);
   const generation = useRef(0);
+  const hasLoaded = useRef(false);
 
   const refresh = useCallback(async () => {
     const request = ++generation.current;
-    setLoading(true);
+    if (!hasLoaded.current) setLoading(true);
     try {
       const nextData = await loadDashboardData();
       if (request === generation.current) {
         setData(nextData);
+        hasLoaded.current = true;
         setError("");
       }
     } catch (cause) {
@@ -140,11 +145,10 @@ export function AdminDashboard() {
       return;
     }
     void refresh();
-    const refreshInterval = page === "Top-up terminal" || page === "Readers" ? 3000 : 30000;
-    const timer = window.setInterval(() => void refresh(), refreshInterval);
+    const unsubscribe = subscribeLibraryChanges(database(), refresh, usesReplacementSchema ? "sora_v2" : "public");
     const changed = () => void refresh();
     window.addEventListener("quest-data-changed", changed);
-    return () => { clearInterval(timer); window.removeEventListener("quest-data-changed", changed); };
+    return () => { unsubscribe(); window.removeEventListener("quest-data-changed", changed); };
   }, [page, refresh]);
   const notify = (message: string) => {
     setNotice(message);
@@ -396,12 +400,13 @@ function Overview({
   ) => Promise<boolean>;
 }) {
   const returned = data.copies.filter((copy) => copy.status === "RETURN_CART");
-  const leaders = [...data.books]
+  const leaders = data.books.filter(book => !book.archived_at)
     .map((book) => ({
       book,
-      reads: data.logs.filter((log) => log.book_id === book.book_id).length,
+      reads: data.logs.filter((log) => log.book_id === book.book_id && inManilaMonth(log.started_at) && afterReportingBaseline(log.started_at, process.env.NEXT_PUBLIC_ANALYTICS_BASELINE_AT)).length,
     }))
-    .sort((a, b) => b.reads - a.reads)
+    .filter(item => item.reads > 0)
+    .sort((a, b) => b.reads - a.reads || a.book.book_id - b.book.book_id)
     .slice(0, 5);
   return (
     <>
@@ -433,6 +438,7 @@ function Overview({
             </div>
           </div>
           <div className="relative mt-10 flex h-24 items-end gap-3">
+            {!leaders.length && <p className="text-sm text-[#9a806b]">No reading activity this month.</p>}
             {leaders.map(({ reads }, index) => (
               <div
                 key={index}
@@ -511,6 +517,7 @@ function Overview({
             copy="Returned titles awaiting inspection."
           />
           <div className="mt-6 space-y-3">
+            {!returned.length && <p className="text-sm text-[#9a806b]">All returned books have been shelved.</p>}
             {returned.map((copy) => (
               <button
                 key={copy.copy_id}
@@ -564,10 +571,10 @@ function Catalogue({
     <>
       <div className="mb-5 grid gap-3 sm:grid-cols-3">
         {[
-          ["Total titles", data.books.length],
+          ["Total titles", data.books.filter(book => !book.archived_at).length],
           [
             "In shelf",
-            data.copies.filter((copy) => copy.status === "IN_SHELF").length,
+            data.copies.filter((copy) => copy.status === "IN_SHELF" && data.books.some(book => book.book_id === copy.book_id && !book.archived_at)).length,
           ],
           [
             "Needs action",

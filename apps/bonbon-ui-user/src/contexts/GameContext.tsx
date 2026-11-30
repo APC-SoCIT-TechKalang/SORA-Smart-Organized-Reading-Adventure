@@ -1,3 +1,4 @@
+import { subscribeLibraryChanges } from "../../../../shared/library-sync";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Session } from '@supabase/supabase-js';
@@ -145,10 +146,8 @@ function useLibraryState() {
     // Background refreshes are non-destructive (same-user auth events and
     // failed fetches keep current data), so it is safe to pick up changes when
     // the reader returns to the tab. Skip polling while the tab is hidden.
-    const timer = window.setInterval(() => { if (!document.hidden) void refresh(); }, 30000);
-    const onVisible = () => { if (!document.hidden) void refresh(); };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); generation.current++; };
+    const unsubscribe = subscribeLibraryChanges(database(), refresh, usesReplacementSchema ? 'sora_v2' : 'public');
+    return () => { unsubscribe(); generation.current++; };
   }, [refresh, sessionUserId]);
 
   const message = (title: string, detail: string) => {

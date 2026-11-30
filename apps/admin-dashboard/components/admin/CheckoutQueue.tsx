@@ -1,5 +1,6 @@
 "use client";
 
+import { subscribeLibraryChanges } from "../../../../shared/library-sync";
 import { useCallback, useEffect, useState } from "react";
 import { database, errorMessage } from "../../lib/supabase";
 
@@ -21,8 +22,7 @@ export function CheckoutQueue({ run }: {
   }, []);
   useEffect(() => {
     void load().catch(cause => setError(errorMessage(cause)));
-    const timer = window.setInterval(() => void load().catch(cause => setError(errorMessage(cause))), 10000);
-    return () => window.clearInterval(timer);
+    return subscribeLibraryChanges(database(), () => load().catch(cause => setError(errorMessage(cause))));
   }, [load]);
   const save = async (action: () => PromiseLike<{ error: unknown }>, success: string) => {
     if (await run(action, success)) await load().catch(cause => setError(errorMessage(cause)));

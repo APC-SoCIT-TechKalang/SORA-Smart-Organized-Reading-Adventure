@@ -1,4 +1,5 @@
 "use client";
+import { subscribeLibraryChanges } from "../../../../shared/library-sync";
 import { standardCatalogTitle } from '../../../../shared/catalog-display-title.mjs';
 
 
@@ -105,7 +106,10 @@ function PageJump({ page, pages, busy, setPage }: { page: number; pages: number;
   </form>;
 }
 
-export function CatalogueEditor({ revision, run, setDrawer, setBulkDrawer, shelveCopy }: Props) {
+export function CatalogueEditor({ revision: externalRevision, run, setDrawer, setBulkDrawer, shelveCopy }: Props) {
+  const [liveRevision, setLiveRevision] = useState(0);
+  const revision = externalRevision + liveRevision;
+  useEffect(() => subscribeLibraryChanges(database(), async () => { setLiveRevision(value => value + 1); }), []);
   const [view, setView] = useState<CatalogueView>("catalog");
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
