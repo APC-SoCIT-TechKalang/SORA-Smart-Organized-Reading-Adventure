@@ -28,9 +28,7 @@ export function BulkEditVolumes({ ids, title, close, run, done }: { ids: number[
   const [inventoryEnabled, setInventoryEnabled] = useState<InventoryField[]>([]);
   const [inventoryValues, setInventoryValues] = useState<Record<InventoryField, string>>({ shelf_location: "", copy_status: "", condition_notes: "" });
   const [clearNotes, setClearNotes] = useState(false);
-  const [preview, setPreview] = useState<Preview | null>(null);
-  const [previewLoading, setPreviewLoading] = useState(true);
-  const [previewError, setPreviewError] = useState("");
+  const [previewResult, setPreviewResult] = useState<{ key: string; data: Preview | null; error: string } | null>(null);
   const [values, setValues] = useState<Record<Field, string>>({ series_name: "", age_rating: "", book_description: "", book_genre: "", demographic: "", themes: "", publisher: "", imprint: "", book_type: "" });
   const [busy, setBusy] = useState(false);
   const savingRef = useRef(false);
@@ -39,21 +37,22 @@ export function BulkEditVolumes({ ids, title, close, run, done }: { ids: number[
   const toggleInventory = (field: InventoryField) => { setInventoryEnabled(current => current.includes(field) ? current.filter(item => item !== field) : [...current, field]); setError(""); };
   const selectedIds = ids.join(",");
   const destinationSelected = inventoryEnabled.includes("shelf_location");
+  const previewKey = JSON.stringify([selectedIds, destinationSelected, inventoryEnabled.length]);
+  const currentPreview = previewResult?.key === previewKey ? previewResult : null;
+  const preview = currentPreview?.data ?? null;
+  const previewLoading = currentPreview === null;
+  const previewError = currentPreview?.error ?? "";
   useEffect(() => {
     const controller = new AbortController();
-    setPreviewLoading(true);
-    setPreviewError("");
     const changes = destinationSelected ? { shelf_location: "" } : inventoryEnabled.length ? { copy_status: "" } : {};
     void database().schema("sora_v2").rpc("admin_bulk_catalogue_inventory_preview", { p_book_ids: ids, p_inventory_changes: changes }).abortSignal(controller.signal).then(({ data, error: requestError }) => {
       if (controller.signal.aborted) return;
-      if (requestError) { setPreviewError(requestError.message); setPreview(null); }
-      else setPreview(data as Preview);
-      setPreviewLoading(false);
+      setPreviewResult({ key: previewKey, data: requestError ? null : data as Preview, error: requestError?.message ?? "" });
     });
     return () => controller.abort();
     // A new selection or destination option changes the copy preview.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedIds, destinationSelected, inventoryEnabled.length]);
+  }, [selectedIds, destinationSelected, inventoryEnabled.length, previewKey]);
   const invalidInventory = inventoryEnabled.length > 0 && (!preview || previewLoading || !!previewError || preview.copies === 0 || preview.protected > 0 || preview.unassigned > 0 || preview.copies > 5000);
   async function save(event: React.FormEvent) {
     event.preventDefault();

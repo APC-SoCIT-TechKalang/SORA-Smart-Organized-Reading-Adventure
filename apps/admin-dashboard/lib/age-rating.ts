@@ -7,12 +7,11 @@ export const ageRatingOptions = [
 export function normalizeAgeRating(value: string | number | null | undefined) {
   const text = String(value ?? "").trim().toLowerCase();
   if (!text) return "";
-  if (/^(everyone|all ages|all|e)$/.test(text)) return "0";
-  if (/^(older teen|older teens|ot|16\+)$/.test(text)) return "16";
-  if (/^(teen|teens|t|13\+)$/.test(text)) return "13";
-  const numeric = Number.parseInt(text, 10);
-  if (!Number.isFinite(numeric) || numeric < 0) return "";
-  return numeric >= 16 ? "16" : numeric >= 13 ? "13" : "0";
+  // Never round Mature/17+/18+ down into a less restrictive category.
+  if (/^(?:0|everyone|all ages|all|e(?: \(everyone\))?)$/.test(text)) return "0";
+  if (/^(?:(?:ages? )?16(?:\+| and up)?|older teens?(?: \(16\+\))?|ot(?: \(older teen\))?|teen plus|t\+)$/.test(text)) return "16";
+  if (/^(?:(?:ages? )?13(?:\+| and up)?|teens?(?: \(13\+\))?|t(?: \(teen\))?)$/.test(text)) return "13";
+  return "";
 }
 
 export function ageRatingLabel(value: string | number | null | undefined) {

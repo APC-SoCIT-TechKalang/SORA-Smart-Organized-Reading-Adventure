@@ -1,6 +1,6 @@
 import { standardCatalogTitle } from "../../../../lib/catalog-title.ts";
 import { cleanSeriesName, cleanVolumeMarkers } from '../../../../../../shared/catalog-identity.ts';
-import { normalizeGenreLabels } from "../../../../../../shared/catalog-genres.ts";
+import { normalizeGenreLabels, catalogFacets } from "../../../../../../shared/catalog-genres.ts";
 import { isNonphysicalEditionFormat } from "../../../../../../shared/catalog-format.ts";
 export { isMetadataIdentifier, normalizeGenreLabels } from "../../../../../../shared/catalog-genres.ts";
 export type BookMetadata = {
@@ -8,6 +8,12 @@ export type BookMetadata = {
   isbn13: string;
   title: string;
   officialEdition?: boolean;
+  ancillaryProduct?: boolean;
+  sourceUrl?: string;
+  /** Unmerged official records retain field evidence after publisher recovery. */
+  editionSources?: BookMetadata[];
+  /** Explicit, ISBN-scoped labels retained from the edition page. */
+  editionLabels?: Partial<Record<keyof FormMetadata, string[]>>;
   binding?: string;
   originalTitle: string;
   romanizedTitle: string;
@@ -163,7 +169,7 @@ function editionParts(title: string, subtitle: string, info: RecordValue) {
   const evidence = [titleParts.volume, seriesParts?.volume ?? "", structuredVolume(info)].filter(Boolean);
   return {
     fullTitle,
-    series: titleParts.series || seriesParts?.series || "",
+    series: seriesParts?.series || seriesValues.find(Boolean) || titleParts.series || "",
     volume: new Set(evidence).size > 1 ? "" : evidence[0] ?? "",
     range: titleParts.collectedVolumeRange,
   };
@@ -425,11 +431,16 @@ export function mergeMetadata(primary: BookMetadata, ...fallbacks: BookMetadata[
   for (const fallback of fallbacks) {
     if (result.bookType === "Light Novel" && ["Manga", "Comic", "Adult Manga"].includes(fallback.bookType) || fallback.bookType === "Light Novel" && ["Manga", "Comic", "Adult Manga"].includes(result.bookType)) continue;
     for (const key of scalarKeys) if (!result[key] && fallback[key]) (result[key] as string) = fallback[key] as string;
+    if ((!result.bookType || result.bookType === 'Other') && fallback.bookType && fallback.bookType !== 'Other') result.bookType = fallback.bookType;
     if (!result.authors.length) result.authors = cleanLabels(fallback.authors);
     if (!primary.officialEdition || !primary.contributors.length)
       result.contributors = cleanLabels([...result.contributors, ...fallback.contributors]);
     if (!primary.officialEdition && fallback.format === "Digital") result.format = "Digital";
-    if (!result.binding && !primary.officialEdition) result.binding = fallback.binding;
+    if (!result.binding && sameIsbn(result.isbn13, fallback.isbn13)) result.binding = fallback.binding;
+    if (fallback.officialEdition && sameIsbn(result.isbn13, fallback.isbn13)) {
+      result.editionLabels = { ...result.editionLabels, age_rating: [...new Set([...(result.editionLabels?.age_rating ?? []), ...(fallback.editionLabels?.age_rating ?? [])])] };
+      if (fallback.format === 'Digital') result.format = 'Digital';
+    }
     if (fallback.alternativeTitles?.length) result.alternativeTitles = [...(result.alternativeTitles ?? []), ...fallback.alternativeTitles];
     result.genres = normalizeGenreLabels([...result.genres, ...fallback.genres]);
     result.themes = cleanLabels([...result.themes, ...fallback.themes]);
@@ -555,8 +566,9 @@ export function toFormMetadata(metadata: BookMetadata): FormMetadata {
   const title = /Manga|Light Novel/.test(metadata.bookType) ? stripMaterial(metadata.title) : metadata.title;
   const series = /Manga|Light Novel/.test(metadata.bookType) ? stripMaterial(metadata.series) : metadata.series;
   const [author = "", ...coAuthors] = uniqueCreatorNames(metadata.authors);
+  const facets = catalogFacets(metadata.genres, metadata.themes);
   return {
-    title: metadata.officialEdition ? metadata.title : standardCatalogTitle(title, series, metadata.volume, metadata.bookType),
+    title: standardCatalogTitle(title, series, metadata.volume, metadata.bookType),
     binding: metadata.binding,
     original_title: metadata.originalTitle,
     romanized_title: metadata.romanizedTitle,
@@ -573,10 +585,10 @@ export function toFormMetadata(metadata: BookMetadata): FormMetadata {
     book_type: metadata.bookType || "Other",
     demographic: metadata.demographic,
     age_rating: metadata.ageRating,
-    themes: metadata.themes.join(", "),
+    themes: facets.themes.join(", "),
     description: metadata.description,
     cover_image_url: metadata.coverUrls[0] ?? "",
-    genres: normalizeGenreLabels(metadata.genres, 10, [metadata.title, metadata.series]).join(", "),
+    genres: normalizeGenreLabels(facets.genres, 10, [metadata.title, metadata.series]).join(", "),
   };
 }
 

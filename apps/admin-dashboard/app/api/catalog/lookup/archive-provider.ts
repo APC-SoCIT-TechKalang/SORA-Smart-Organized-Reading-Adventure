@@ -20,6 +20,7 @@ export async function archiveEdition(isbn: string): Promise<BookMetadata | null>
       const identifiers = Array.isArray(meta.isbn) ? meta.isbn : [meta.isbn];
       if (!identifiers.some(value => sameIsbn(String(value ?? ''), isbn))) continue;
       const book = emptyBookMetadata(isbn);
+      book.sourceUrl = `https://archive.org/details/${item.identifier}`;
       book.title = typeof meta.title === 'string' ? meta.title : '';
       book.authors = (Array.isArray(meta.creator) ? meta.creator : [meta.creator]).filter((value): value is string => typeof value === 'string');
       book.publisher = typeof meta.publisher === 'string' ? meta.publisher : '';

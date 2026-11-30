@@ -1,15 +1,19 @@
-import { aniList, jikan } from './series-providers';
+import { discoverSeries } from './series-providers';
 import { fetchYenEditionPaths, recoverPublisherEdition } from './publisher-provider';
 import { recoverSeriesMetadata, sharedSeriesFields, type SeriesEvidence } from './series-recovery';
-import { openRouter, parseEnrichment, applyAiSuggestions, type GeminiEnrichment } from './ai-enrichment';
+import { applyEvidenceSuggestions, buildEnrichmentPlan, synopsisNeedsTranslation, type EvidenceRecord } from './evidence-enrichment';
+import { enrichFromEvidence, type EnrichmentDiagnostics } from './evidence-provider';
 import { NextRequest, NextResponse } from "next/server";
 import { unstable_cache } from "next/cache";
 import { catalogProviderFetch } from "../../../../lib/catalog-provider-fetch";
+import { measureCatalogLookup } from "../../../../lib/catalog-lookup-metrics";
+import { diagnosticPanelEnabled, sanitizeEnrichmentReport } from '../../../../lib/enrichment-diagnostic-report';
 import { temporaryAuthFailure } from "../../../../lib/authenticated-request";
 import { archiveEdition } from "./archive-provider";
-import { cleanSeriesName, synopsisNeedsEnglish } from '../../../../../../shared/catalog-identity';
+import { cleanSeriesName } from '../../../../../../shared/catalog-identity';
 import { createClient } from "@supabase/supabase-js";
 import { standardCatalogTitle } from "../../../../lib/catalog-title";
+import { normalizeAgeRating } from '../../../../lib/age-rating.ts';
 import {
   type BookMetadata,
   type FormMetadata,
@@ -78,15 +82,14 @@ function sourceFields(primary: BookMetadata, secondary: BookMetadata | undefined
     ["title", "title"], ["author", "authors"], ["publisher", "publisher"], ["publication_date", "publicationDate"], ["imprint", "imprint"],
     ["series_name", "series"], ["volume_number", "volume"], ["description", "description"],
     ["cover_image_url", "coverUrls"], ["genres", "genres"],
+    ["age_rating", "ageRating"], ["contributors", "contributors"], ["book_type", "bookType"],
   ];
   for (const [formKey, bookKey] of mappings) fieldMap[formKey] = has(primary, bookKey) ? primaryName : has(secondary, bookKey) ? secondaryName : "";
   return fieldMap;
 }
 
-const openLibraryHeaders = {
-  "User-Agent":
-    "SORA-Tanakobonbon/1.0 (library cataloging project; contact: library-admin@example.invalid)",
-};
+const catalogContact = process.env.CATALOG_PROVIDER_CONTACT?.trim();
+const openLibraryHeaders = { "User-Agent": `SORA-Catalog/1.0${catalogContact ? ` (${catalogContact})` : ""}` };
 
 async function googleBooks(isbn: string): Promise<SourceResult> {
   const url = new URL("https://www.googleapis.com/books/v1/volumes");
@@ -100,7 +103,7 @@ async function googleBooks(isbn: string): Promise<SourceResult> {
   });
   if (!response.ok) return { metadata: null, source: "Google Books", status: response.status, rejectedReason: `HTTP ${response.status}` };
   const result = (await response.json()) as {
-    items?: Array<{ volumeInfo?: Record<string, unknown>; saleInfo?: { isEbook?: boolean } }>;
+    items?: Array<{ selfLink?: string; volumeInfo?: Record<string, unknown>; saleInfo?: { isEbook?: boolean } }>;
   };
   const match = result.items?.find(({ volumeInfo: candidate }) => {
       const identifiers = Array.isArray(candidate?.industryIdentifiers)
@@ -112,6 +115,7 @@ async function googleBooks(isbn: string): Promise<SourceResult> {
     });
   const info = match?.volumeInfo;
   const metadata = info ? googleAdapter(info, isbn) : null;
+  if (metadata && match?.selfLink) metadata.sourceUrl = match.selfLink;
   if (metadata && match?.saleInfo?.isEbook && Array.isArray(info?.industryIdentifiers) &&
       info.industryIdentifiers.every(identifier => sameIsbn(String(identifier.identifier ?? ""), isbn))) metadata.format = "Digital";
   return {
@@ -122,97 +126,57 @@ async function googleBooks(isbn: string): Promise<SourceResult> {
 }
 
 async function openLibrary(isbn: string): Promise<SourceResult> {
-  // The ISBN endpoint is an edition record. Search results are work-level and
-  // can mix the titles and volume numbers of several editions.
-  try {
-    const editionResponse = await catalogProviderFetch(`https://openlibrary.org/isbn/${encodeURIComponent(isbn)}.json`, {
-      headers: openLibraryHeaders, signal: AbortSignal.timeout(8000), next: { revalidate: 86400 },
-    });
-    if (editionResponse.ok) {
-      const edition = await editionResponse.json() as Record<string, unknown>;
-      const identifiers = [...(Array.isArray(edition.isbn_13) ? edition.isbn_13 : []), ...(Array.isArray(edition.isbn_10) ? edition.isbn_10 : [])].map(String);
-      if (identifiers.some(identifier => sameIsbn(identifier, isbn))) {
-        const authorLinks = Array.isArray(edition.authors) ? edition.authors as Array<{ key?: string }> : [];
-        const authorNames = await Promise.all(authorLinks.slice(0, 3).map(async author => {
-          if (!author.key?.startsWith("/authors/")) return "";
-          try {
-            const authorResponse = await catalogProviderFetch(`https://openlibrary.org${author.key}.json`, {
-              headers: openLibraryHeaders, signal: AbortSignal.timeout(5000), next: { revalidate: 86400 },
-            });
-            if (authorResponse.ok) {
-              const record = await authorResponse.json() as { name?: string };
-              return record.name ?? "";
-            }
-          } catch { /* Other providers may still supply authors. */ }
-          return "";
-        }));
-        const work = Array.isArray(edition.works) ? edition.works[0] as { key?: string } | undefined : undefined;
-        let description = "";
-        if (work?.key?.startsWith("/works/")) {
-          try {
-            const workResponse = await catalogProviderFetch(`https://openlibrary.org${work.key}.json`, {
-              headers: openLibraryHeaders, signal: AbortSignal.timeout(5000), next: { revalidate: 86400 },
-            });
-            if (workResponse.ok) {
-              const record = await workResponse.json() as { description?: string | { value?: string } };
-              description = typeof record.description === "string" ? record.description : String(record.description?.value ?? "");
-            }
-          } catch { /* Edition facts are still usable. */ }
-        }
-        return { metadata: openLibraryAdapter({ ...edition, author_name: authorNames.filter(Boolean) }, isbn, description), source: "Open Library", status: editionResponse.status };
-      }
-    }
-  } catch { /* Try ISBN-filtered search if the edition endpoint is unavailable. */ }
-  const url = new URL("https://openlibrary.org/search.json");
-  url.searchParams.set("isbn", isbn);
-  url.searchParams.set(
-    "fields",
-    "key,title,subtitle,author_name,publisher,publish_date,first_publish_year,subject,cover_i,isbn",
-  );
-  url.searchParams.set("limit", "5");
-  const response = await catalogProviderFetch(url, {
-    headers: openLibraryHeaders,
-    signal: AbortSignal.timeout(8000),
-    next: { revalidate: 86400 },
-  });
-  if (!response.ok) return { metadata: null, source: "Open Library", status: response.status, rejectedReason: `HTTP ${response.status}` };
-  const result = (await response.json()) as {
-    docs?: Array<Record<string, unknown>>;
+  const read = (path: string | URL) => catalogProviderFetch(path, { headers: openLibraryHeaders });
+  const matchesIsbn = (edition: Record<string, unknown>) =>
+    [edition.isbn_13, edition.isbn_10, edition.isbn].some(values =>
+      Array.isArray(values) && values.some(value => sameIsbn(String(value), isbn)));
+  const readEdition = async (url: string) => {
+    const response = await read(url);
+    const record = response.ok ? await response.json() as Record<string, unknown> : null;
+    return { status: response.status, record: record && matchesIsbn(record) ? record : null };
   };
-  const info = result.docs?.find((candidate) => {
-    const identifiers = Array.isArray(candidate.isbn)
-      ? candidate.isbn.map(String)
-      : [];
-    return identifiers.some((identifier) => sameIsbn(identifier, isbn));
-  });
-  if (!info) return { metadata: null, source: "Open Library", status: response.status, rejectedReason: "No exact ISBN match" };
-  let description = "";
-  if (typeof info.key === "string" && info.key.startsWith("/works/")) {
-    try {
-      const workResponse = await catalogProviderFetch(
-        `https://openlibrary.org${info.key}.json`,
-        {
-          headers: openLibraryHeaders,
-          signal: AbortSignal.timeout(5000),
-          next: { revalidate: 86400 },
-        },
-      );
-      if (workResponse.ok) {
-        const work = (await workResponse.json()) as {
-          description?: string | { value?: string };
-        };
-        description =
-          typeof work.description === "string"
-            ? work.description
-            : String(work.description?.value ?? "");
-      }
-    } catch {
-      /* Edition-level metadata remains useful if the work request fails. */
+  const origin = "https://openlibrary.org";
+  let edition = await readEdition(origin + "/isbn/" + encodeURIComponent(isbn) + ".json");
+  if (!edition.record && edition.status < 429) {
+    const search = new URL(origin + "/search.json");
+    search.searchParams.set("q", `isbn:${isbn}`);
+    search.searchParams.set("fields", "edition_key,editions,editions.key,editions.isbn");
+    search.searchParams.set("limit", "3");
+    const response = await read(search);
+    if (!response.ok) return { metadata: null, source: "Open Library", status: response.status };
+    const data = await response.json() as { docs?: { edition_key?: string[]; editions?: { docs?: Record<string, unknown>[] } }[] };
+    const candidates = (data.docs ?? []).flatMap(work => [
+      ...(work.editions?.docs ?? []).filter(matchesIsbn).map(item => String(item.key)),
+      ...(work.edition_key ?? []).map(key => `/books/${key}`),
+    ]).filter(key => /^\/books\/OL\d+M$/.test(key));
+    // ISBN search can return a work with no nested edition results. Probe a
+    // bounded number of linked editions and verify ISBN again before use.
+    for (const key of [...new Set(candidates)].slice(0, 2)) {
+      edition = await readEdition(origin + key + ".json");
+      if (edition.record || edition.status >= 429) break;
     }
   }
+  if (!edition.record) return { metadata: null, source: "Open Library", status: edition.status, rejectedReason: "No exact edition record verified" };
+  const record = edition.record;
+  const readLinked = async (link: unknown, pattern: RegExp) => {
+    const key = (link as { key?: string } | null)?.key;
+    if (typeof key !== "string" || !pattern.test(key)) return null;
+    try {
+      const response = await read(origin + key + ".json");
+      return response.ok ? await response.json() as Record<string, unknown> : null;
+    } catch { return null; }
+  };
+  const authors = Array.isArray(record.authors) ? record.authors.slice(0, 3) : [];
+  const work = Array.isArray(record.works) ? record.works[0] : null;
+  const [creators, linkedWork] = await Promise.all([
+    Promise.all(authors.map(link => readLinked(link, /^\/authors\/OL\d+A$/))),
+    record.description ? null : readLinked(work, /^\/works\/OL\d+W$/),
+  ]);
+  const synopsis = record.description ?? linkedWork?.description;
+  const description = typeof synopsis === "string" ? synopsis : String((synopsis as { value?: string } | null)?.value ?? "");
   return {
-    metadata: openLibraryAdapter(info, isbn, description),
-    source: "Open Library", status: response.status,
+    metadata: { ...openLibraryAdapter({ ...record, author_name: creators.map(creator => creator?.name).filter(Boolean) }, isbn, description), sourceUrl: origin + "/isbn/" + isbn },
+    source: "Open Library", status: edition.status,
   };
 }
 
@@ -230,7 +194,8 @@ async function aniListCandidates(
       }
     }
   }`;
-  const response = await fetch("https://graphql.anilist.co", {
+  const response = await catalogProviderFetch("https://graphql.anilist.co", {
+    cacheResponse: false,
     method: "POST",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({ query, variables: { search } }),
@@ -274,7 +239,7 @@ async function jikanCandidates(
   url.searchParams.set("q", search);
   url.searchParams.set("limit", "6");
   url.searchParams.set("sfw", "true");
-  const response = await fetch(url, {
+  const response = await catalogProviderFetch(url, {
     signal: AbortSignal.timeout(8000),
     next: { revalidate: 604800 },
   });
@@ -304,85 +269,12 @@ async function jikanCandidates(
   });
 }
 
-async function gemini(
-  metadata: FormMetadata,
-): Promise<GeminiEnrichment | null> {
-  if (!process.env.GEMINI_API_KEY) return null;
-  const model = process.env.GEMINI_MODEL || "gemini-2.5-flash-lite";
-  const evidence = {
-    isbn: metadata.isbn,
-    title: metadata.title,
-    original_title: metadata.original_title,
-    romanized_title: metadata.romanized_title,
-    author: metadata.author,
-    contributors: metadata.contributors,
-    publisher: metadata.publisher,
-    imprint: metadata.imprint,
-    description: metadata.description,
-    source_categories: metadata.genres,
-    series: metadata.series_name,
-    volume: metadata.volume_number,
-    book_type: metadata.book_type,
-    demographic: metadata.demographic,
-    age_rating: metadata.age_rating,
-    themes: metadata.themes,
-  };
-  const prompt = `Suggest library classification fields from this ISBN evidence. Never change ISBN, title, author, publisher, imprint, publication data, series, volume, or cover. Write one concise, professional paragraph for description. Rewrite a supplied description using its facts; if absent, describe only the verified premise supported by title, genres, and themes. Do not invent characters, events, outcomes, or plot details. If those fields cannot support a meaningful synopsis, leave description empty. Leave other unsupported fields empty. Return JSON only. demographic: Shonen, Shojo, Seinen, Josei, Children, Young Adult, Adult, General, or empty.\n${JSON.stringify(evidence)}`;
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": process.env.GEMINI_API_KEY,
-      },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts: [{ text: prompt }] }],
-        generationConfig: {
-          temperature: 0.1,
-          maxOutputTokens: 500,
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: "OBJECT",
-            properties: {
-              age_rating: { type: "STRING" },
-              demographic: { type: "STRING" },
-              themes: { type: "STRING" },
-              genres: { type: "STRING" },
-              description: { type: "STRING" },
-              confidence: { type: "STRING", enum: ["low", "medium", "high"] },
-            },
-            required: [
-              "age_rating",
-              "demographic",
-              "themes",
-              "genres",
-              "description",
-              "confidence",
-            ],
-          },
-        },
-      }),
-      signal: AbortSignal.timeout(10000),
-    },
-  );
-  if (!response.ok) return null;
-  const result = (await response.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-  };
-  const output =
-    result.candidates?.[0]?.content?.parts
-      ?.map((part) => part.text ?? "")
-      .join("") ?? "";
-  try {
-    const parsed: unknown = JSON.parse(output);
-    return parseEnrichment(parsed);
-  } catch {
-    return null;
-  }
+export async function POST(request: NextRequest) {
+  return measureCatalogLookup(() => lookup(request));
 }
 
-export async function POST(request: NextRequest) {
+async function lookup(request: NextRequest) {
+  const lookupStarted = performance.now();
   try {
     const authorization = request.headers.get("authorization");
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -480,7 +372,7 @@ export async function POST(request: NextRequest) {
 
     const existingQuery = replacementSchema
       ? await replacementClient.from("books")
-          .select("book_id,title,original_title,romanized_title,alternative_titles,series_name,volume_number,contributors,demographic,themes,isbn,publisher,publication_date,imprint,format,book_type,age_rating,book_description,coverimage_url,book_genre,archived_at,authors(author_firstname,author_lastname)")
+          .select("book_id,title,original_title,romanized_title,alternative_titles,series_name,volume_number,contributors,demographic,themes,isbn,publisher,publication_date,imprint,format,book_type,age_rating,book_description,coverimage_url,book_genre,archived_at,needs_review,authors(author_firstname,author_lastname)")
           .eq("isbn", canonicalIsbn).maybeSingle()
       : await client
           .from("books")
@@ -543,7 +435,7 @@ export async function POST(request: NextRequest) {
     for (const [index, outcome] of lookupResults.entries()) {
       if (outcome.status === "fulfilled") {
         const result = outcome.value;
-        attempts.push({ source: result.source, status: result.status, failed: result.status >= 400 });
+        attempts.push({ source: result.source, status: result.status, failed: result.status >= 400 && result.status !== 404 });
         console.info("Catalog source result", { isbn: canonicalIsbn, source: result.source, status: result.status, accepted: Boolean(result.metadata), reason: result.rejectedReason });
         if (result.metadata) found.push(result);
       } else {
@@ -551,10 +443,10 @@ export async function POST(request: NextRequest) {
         console.error("Catalog source failure", { isbn: canonicalIsbn, source: lookupProviders[index].name });
       }
     }
-    const publisherHint = found.find(result => /yen|j-novel/i.test(result.metadata?.publisher ?? ""))?.metadata;
+    const publisherHint = found.find(result => /yen|j-novel|seven seas|airship/i.test(result.metadata?.publisher ?? ""))?.metadata;
     const publisherMetadata = indexedPublisher ?? (publisherHint ? await recoverPublisherEdition(canonicalIsbn, publisherHint, loadPublisherIndex, false) : null);
     if (publisherMetadata) found.unshift({ metadata: publisherMetadata, source: publisherMetadata.publisher || "Publisher distributor", status: 200 });
-    if (!found.length && !existingMetadata) {
+    if (!existingMetadata && (!found.length || !found.some(item => item.metadata?.authors.length) || !found.some(item => item.metadata?.title))) {
       const recovered = await archiveEdition(canonicalIsbn);
       if (recovered) found.push({ metadata: recovered, source: "Internet Archive", status: 200 });
     }
@@ -581,20 +473,14 @@ export async function POST(request: NextRequest) {
 
     let normalized = base;
     let mangaEnrichments: SourceResult[] = [];
-    if (likelyManga(base) || hasJapaneseCharacters(base.title)) {
-      const search = mangaSearchTitle(base);
-      const enrichmentResults = await Promise.allSettled([
-        aniList(search, base),
-        jikan(search, base),
-      ]);
-      const enrichments = enrichmentResults.flatMap((result) =>
-        result.status === "fulfilled" && result.value.metadata
-          ? [result.value]
-          : [],
-      );
+    const canDiscover = likelyManga(base) || (["", "Other"].includes(base.bookType) && base.authors.length > 0 && !base.ancillaryProduct);
+    if (base.title && canDiscover) {
+      const aliases = [mangaSearchTitle(base), base.romanizedTitle, base.originalTitle, ...(base.alternativeTitles ?? [])];
+      const { matches: enrichments, bookType } = await discoverSeries(base, aliases);
+      const seriesBase = { ...base, bookType };
       mangaEnrichments = enrichments;
       normalized = mergeMangaEnrichment(
-        base,
+        seriesBase,
         ...enrichments.map((result) => result.metadata!),
       );
       if (body.seriesBatch) normalized.contributors = base.contributors;
@@ -607,9 +493,11 @@ export async function POST(request: NextRequest) {
       if (initialIdentity.volumeConflict) normalized.volume = "";
       if (englishIdentity.usedEnglishFallback) fieldSources.title = "Matched manga series — verify edition title";
       sources.push(...enrichments.map((result) => result.source));
-      for (const enrichment of enrichments) {
-        for (const key of ["original_title", "romanized_title", "series_name", "demographic", "themes", "genres", ...(body.seriesBatch ? [] : ["contributors"])] as Array<keyof FormMetadata>) {
-          if (!fieldSources[key]) fieldSources[key] = enrichment.source;
+      const enrichedForm = toFormMetadata(normalized);
+      for (const key of ["original_title", "romanized_title", "alternative_titles", "series_name", "demographic", "themes", "genres", ...(body.seriesBatch ? [] : ["contributors"])] as Array<keyof FormMetadata>) {
+        if (!fieldSources[key] && enrichedForm[key]) {
+          const source = enrichments.find(item => item.metadata && toFormMetadata(item.metadata)[key]);
+          if (source) fieldSources[key] = source.source;
         }
       }
     }
@@ -681,7 +569,7 @@ export async function POST(request: NextRequest) {
       const { data: peers, error: templateError } = await replacementClient.from("books")
         .select("title,isbn,series_name,original_title,romanized_title,alternative_titles,themes,demographic,book_type,book_genre,authors(author_firstname,author_lastname)")
         .eq("book_type", metadata.book_type).ilike("series_name", metadata.series_name.replace(/[\\%_]/g, "\\$&")).is("archived_at", null).eq("needs_review", false).order("book_id").limit(20);
-      if (templateError) throw templateError;
+      if (templateError) console.warn("Catalog series reuse unavailable", { code: templateError.code });
       const templates = (peers ?? []).map(peer => {const creator=Array.isArray(peer.authors)?peer.authors[0]:peer.authors; return {...peer, alternative_titles:peer.alternative_titles?.join("; ") ?? "", genres:peer.book_genre||"", author:creator?`${creator.author_firstname ?? ""} ${creator.author_lastname ?? ""}`.trim():""};});
       const recovered = recoverSeriesMetadata(metadata, templates);
       if(recovered.applied.length) inheritedFrom = templates[0]?.title || "Verified series";
@@ -704,35 +592,39 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    let aiConfidence = "";
+    const exactRecords: EvidenceRecord[] = found.flatMap(item => (item.metadata!.editionSources ?? [item.metadata!]).map(record => ({
+      scope: 'edition' as const, source: record.sourceUrl ? new URL(record.sourceUrl).hostname : item.source, metadata: record,
+    })));
+    const evidence: EvidenceRecord[] = [...exactRecords, ...mangaEnrichments.map(item => ({ scope: "series" as const, source: item.source, metadata: item.metadata! }))];
+    const approvedFields = existingMetadata && existing?.needs_review === false ? toFormMetadata(existingMetadata) : undefined;
+    const protectedFields = approvedFields ?? (publisherMetadata ? toFormMetadata(publisherMetadata) : undefined);
+    // A publisher synopsis can be refined while the official wording remains
+    // available as evidence. Stored librarian metadata is excluded from edits.
+    if (protectedFields && !approvedFields) delete (protectedFields as Partial<FormMetadata>).description;
+    const { tasks, ratingIssue } = buildEnrichmentPlan(metadata, evidence, {
+      protected: protectedFields, volumeConflict: initialIdentity.volumeConflict, bulk: body.seriesBatch, recheck: body.forceAi,
+    });
+    const unsupportedAgeRating = evidence.some(record => record.scope === 'edition' && record.metadata.officialEdition &&
+      record.metadata.editionLabels?.age_rating?.some(label => !normalizeAgeRating(label)));
+    if (ratingIssue) { metadata.age_rating = ""; fieldSources.age_rating = ""; }
     let aiFields: Array<keyof FormMetadata> = [];
+    let aiReview: Array<keyof FormMetadata> = [];
     let aiUnavailable = false;
-    const verifiedChoices = {
-      titles: publisherMetadata && !hasJapaneseCharacters(publisherMetadata.title) ? [publisherMetadata.title] : [...new Set([metadata.title, ...found.map(result => toFormMetadata(result.metadata!).title)].filter(value => value && !hasJapaneseCharacters(value)))],
-      authors: publisherMetadata?.authors.length ? publisherMetadata.authors.slice(0, 1) : [...new Set([metadata.author, ...found.map(result => result.metadata!.authors.join(", ")), ...mangaEnrichments.map(result => result.metadata!.authors.join(", "))].filter(value => value && !hasJapaneseCharacters(value)))],
-      series: [...new Set([metadata.series_name, ...found.map(result => result.metadata!.series), ...mangaEnrichments.map(result => result.metadata!.series)].filter(value => value && !hasJapaneseCharacters(value)))],
-    };
-    metadata.genres = normalizeGenreLabels(metadata.genres).join(", ");
-    const hasPremise = metadata.description.trim().length > 30;
-    const needsAiCleanup = hasPremise && (synopsisNeedsEnglish(metadata.description) ||
-      (!body.seriesBatch && (!metadata.genres || !metadata.themes)));
-    if (metadata.format !== "Digital" && body.useAi !== false && (needsAiCleanup || body.forceAi === true)) {
-      try {
-        let enrichment = await openRouter(metadata, verifiedChoices, body.forceAi === true);
-        if (!enrichment && process.env.CATALOG_GEMINI_FALLBACK === "1") enrichment = await gemini(metadata);
-        if (enrichment) {
-          aiFields = applyAiSuggestions(metadata, enrichment, verifiedChoices);
-          for (const key of aiFields) fieldSources[key] = ["title", "author", "series_name"].includes(key) ? "AI selected from verified sources — review" : "AI suggestion — review required";
-          aiConfidence = enrichment.confidence;
-        } else aiUnavailable = true;
-      } catch {
-        aiUnavailable = true;
-        /* The deterministic multi-source result remains usable. */
-      }
+    const enrichment: EnrichmentDiagnostics = { status: 'not_requested', invoked: false };
+    const appliedEvidence: Array<{ field: string; source: string; url?: string; review: boolean }> = [];
+    if (body.useAi !== false && tasks.length) {
+      const suggestions = await enrichFromEvidence(tasks, body.forceAi, enrichment).catch(() => null);
+      if (suggestions) {
+        const applied = applyEvidenceSuggestions(metadata, suggestions);
+        aiFields = [...new Set(applied.map(item => item.field))];
+        aiReview = [...new Set(applied.filter(item => item.review).map(item => item.field))];
+        appliedEvidence.push(...applied.map(item => ({ field: item.field, source: item.evidence.source, url: item.evidence.url, review: item.review })));
+        for (const item of applied) fieldSources[item.field] = item.review ? item.evidence.source + " (AI suggestion)" : item.evidence.source;
+      } else aiUnavailable = true;
     }
     metadata.description = professionalSynopsis(metadata.description);
     metadata.series_name = cleanSeriesName(metadata.series_name);
-    if (synopsisNeedsEnglish(metadata.description)) {
+    if (synopsisNeedsTranslation(metadata.description)) {
       metadata.description = "";
       aiUnavailable = true;
     }
@@ -749,13 +641,22 @@ export async function POST(request: NextRequest) {
     const untranslatedFields = (["contributors", "themes", "demographic"] as const).filter(key => hasJapaneseCharacters(metadata[key]));
     for (const key of untranslatedFields) metadata[key] = "";
     metadata.genres = normalizeGenreLabels(metadata.genres, 10, [metadata.title, metadata.series_name]).join(", ");
-    if (publisherMetadata?.title && !hasJapaneseCharacters(publisherMetadata.title)) metadata.title = publisherMetadata.title;
-    else metadata.title = standardCatalogTitle(metadata.title, metadata.series_name, metadata.volume_number, metadata.book_type);
+    metadata.title = standardCatalogTitle(publisherMetadata?.title && !hasJapaneseCharacters(publisherMetadata.title) ? publisherMetadata.title : metadata.title, metadata.series_name, metadata.volume_number, metadata.book_type);
     if (publisherMetadata?.authors[0] && !hasJapaneseCharacters(publisherMetadata.authors[0])) metadata.author = publisherMetadata.authors[0];
-    metadata.age_rating = numericAgeRating(metadata.age_rating);
+    if (approvedFields) {
+      for (const key of Object.keys(approvedFields) as Array<keyof FormMetadata>) {
+        const value = approvedFields[key];
+        if (value && value !== "Other" && key !== "isbn" && key !== "cover_image_url" && key !== "binding") {
+          metadata[key] = value;
+          fieldSources[key] = "Approved library record";
+        }
+      }
+    }
+    const supportedRating = numericAgeRating(metadata.age_rating);
+    metadata.age_rating = ["0", "13", "16"].includes(supportedRating) ? supportedRating : "";
 // Validate covers before calculating review fields. A provider placeholder
     // must be treated as missing, so the UI can offer title search or upload.
-    let coverCandidates = await validatedCoverUrls([...normalized.coverUrls,
+    let coverCandidates = await validatedCoverUrls([...(approvedFields?.cover_image_url ? [approvedFields.cover_image_url] : []), ...normalized.coverUrls,
       `https://images.randomhouse.com/cover/${canonicalIsbn}`,
       `https://covers.openlibrary.org/b/isbn/${encodeURIComponent(normalized.isbn13)}-L.jpg?default=false`]);
     if (!coverCandidates.length) {
@@ -788,10 +689,9 @@ export async function POST(request: NextRequest) {
       ...(metadata.series_name && !metadata.volume_number ? ["volume"] : []),
       ...(metadata.volume_number && !metadata.series_name ? ["series"] : []),
       ...untranslatedFields.map(key => formFieldNames[key] || key),
-      ...(!metadata.description ? ["synopsis"] : []),
       ...(["Other", ""].includes(metadata.book_type) ? ["material type"] : []),
       ...(initialIdentity.volumeConflict ? ["conflicting volume"] : []),
-      ...aiFields.filter(key => ["title", "author", "series_name", "volume_number", "book_type", "genres", "age_rating"].includes(key)).map(key => formFieldNames[key] || key.replace("_", " ")),
+      ...aiReview.map(key => formFieldNames[key] || key.replace("_", " ")),
     ];
     const warnings = ["Review edition-specific details before saving."];
     if (initialIdentity.volumeConflict) warnings.push("Exact-ISBN sources disagree on the volume number. Check the printed book and enter it manually.");
@@ -804,10 +704,9 @@ export async function POST(request: NextRequest) {
       warnings.push(
         `Stable catalogue fields were inherited from "${inheritedFrom}".`,
       );
-    if (aiConfidence)
-      warnings.push(
-        `AI suggested supported metadata (${aiConfidence} confidence).`,
-      );
+    if (aiReview.length) warnings.push("Check the source-backed AI suggestions before saving.");
+    if (aiReview.includes("description") && fieldSources.description?.includes("AI suggestion")) warnings.push("Compare the suggested synopsis with the cited source before saving.");
+    if (ratingIssue) warnings.push("Publisher age ratings conflict or are unsupported by the current age categories.");
     if (aiUnavailable) warnings.push("AI cleanup was unavailable. Source metadata was kept; review any missing required fields.");
     if (missing.length)
       warnings.push(
@@ -817,7 +716,14 @@ export async function POST(request: NextRequest) {
       source: existingBookId ? "catalog" : "isbn",
       existingBookId,
       warnings,
-      metadata, seriesEvidence,
+      metadata, seriesEvidence, unsupportedAgeRating,
+      enrichment: { ...enrichment, requestedFields: tasks.map(task => task.field), appliedFields: aiFields, reviewFields: aiReview, appliedEvidence },
+      diagnosticReport: diagnosticPanelEnabled(process.env) ? sanitizeEnrichmentReport({
+        ...enrichment, requestedFields: tasks.map(task => task.field), appliedFields: aiFields,
+        manualReview: [...new Set([...reviewFields.map(name => Object.entries(formFieldNames).find(([, label]) => label === name)?.[0] ?? name), ...aiReview])],
+        lookupMs: Math.round(performance.now() - lookupStarted), isbn: canonicalIsbn,
+        seriesReused: enrichment.seriesReused || Boolean(inheritedFrom),
+      }) : undefined,
       sources: [...new Set(sources)], fieldSources, aiFields,
       reviewFields: [...new Set(reviewFields)], usable: Boolean(metadata.title && metadata.author),
       coverCandidates,

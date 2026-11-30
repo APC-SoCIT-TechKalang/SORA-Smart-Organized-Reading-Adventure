@@ -47,6 +47,6 @@ test('a numbered subtitle in an exact ISBN title yields a stable volume identity
     const edition = parseEditionTitle('Moonlight Kitchen 4: A New Recipe');
     assert.equal(edition.series,'Moonlight Kitchen');
     assert.equal(edition.volume,'4');
-    assert.equal(standardCatalogTitle('Moonlight Kitchen 4: A New Recipe',edition.series,edition.volume,kind),'Moonlight Kitchen, Vol. 4');
+    assert.equal(standardCatalogTitle('Moonlight Kitchen 4: A New Recipe',edition.series,edition.volume,kind),'Moonlight Kitchen, Vol. 4: A New Recipe');
   }
 });

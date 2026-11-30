@@ -1,0 +1,602 @@
+[
+  {
+    "isbn": "9780316272247",
+    "title": "Overlord, Vol. 1: The Undead King",
+    "author": "Kugane Maruyama",
+    "volume": "1",
+    "material": "Light Novel",
+    "ageRating": "16",
+    "publisher": "Yen Press",
+    "source": "https://yenpress.com/titles/9780316272247-overlord-vol-1-light-novel"
+  },
+  {
+    "isbn": "9780316315302",
+    "title": "Re:ZERO -Starting Life in Another World-, Vol. 1",
+    "author": "Tappei Nagatsuki",
+    "volume": "1",
+    "material": "Light Novel",
+    "ageRating": "13",
+    "publisher": "Yen Press",
+    "source": "https://yenpress.com/titles/9780316315302-re-starting-life-in-another-world-vol-1-light-novel"
+  },
+  {
+    "isbn": "9780316363914",
+    "title": "Overlord, Vol. 2: The Dark Warrior",
+    "author": "Kugane Maruyama",
+    "volume": "2",
+    "material": "Light Novel",
+    "ageRating": "16",
+    "publisher": "Yen Press",
+    "source": "https://yenpress.com/titles/9780316363914-overlord-vol-2-light-novel"
+  },
+  {
+    "isbn": "9780316363938",
+    "title": "Overlord, Vol. 3: The Bloody Valkyrie",
+    "author": "Kugane Maruyama",
+    "volume": "3",
+    "material": "Light Novel",
+    "ageRating": "16",
+    "publisher": "Yen Press",
+    "source": "https://yenpress.com/titles/9780316363938-overlord-vol-3-light-novel"
+  },
+  {
+    "isbn": "9780316397599",
+    "title": "Overlord, Vol. 4: The Lizardman Heroes",
+    "author": "Kugane Maruyama",
+    "volume": "4",
+    "material": "Light Novel",
+    "ageRating": "16",
+    "publisher": "Yen Press",
+    "source": "https://yenpress.com/titles/9780316397599-overlord-vol-4-light-novel"
+  },
+  {
+    "isbn": "9780316397612",
+    "title": "Overlord, Vol. 5: The Men of the Kingdom Part I",
+    "author": "Kugane Maruyama",
+    "volume": "5",
+    "material": "Light Novel",
+    "ageRating": "16",
+    "publisher": "Yen Press",
+    "source": "https://yenpress.com/titles/9780316397612-overlord-vol-5-light-novel"
+  },
+  {
+    "isbn": "9780316398374",
+    "title": "Re:ZERO -Starting Life in Another World-, Vol. 2",
+    "author": "Tappei Nagatsuki",
+    "volume": "2",
+    "material": "Light Novel",
+    "ageRating": "13",
+    "publisher": "Yen Press",
+    "source": "https://yenpress.com/titles/9780316398374-re-starting-life-in-another-world-vol-2-light-novel"
+  },
+  {
+    "isbn": "9780316398404",
+    "title": "Re:ZERO -Starting Life in Another World-, Vol. 3",
+    "author": "Tappei Nagatsuki",
+    "volume": "3",
+    "material": "Light Novel",
+    "ageRating": "13",
+    "publisher": "Yen Press",
+    "source": "https://yenpress.com/titles/9780316398404-re-starting-life-in-another-world-vol-3-light-novel"
+  },
+  {
+    "isbn": "9780316398428",
+    "title": "Re:ZERO -Starting Life in Another World-, Vol. 4",
+    "author": "Tappei Nagatsuki",
+    "volume": "4",
+    "material": "Light Novel",
+    "ageRating": "13",
+    "publisher": "Yen Press",
+    "source": "https://yenpress.com/titles/9780316398428-re-starting-life-in-another-world-vol-4-light-novel"
+  },
+  {
+    "isbn": "9780316398459",
+    "title": "Re:ZERO -Starting Life in Another World-, Vol. 5",
+    "author": "Tappei Nagatsuki",
+    "volume": "5",
+    "material": "Light Novel",
+    "ageRating": "13",
+    "publisher": "Yen Press",
+    "source": "https://yenpress.com/titles/9780316398459-re-starting-life-in-another-world-vol-5-light-novel"
+  },
+  {
+    "isbn": "9781421501840",
+    "title": "Hunter x Hunter, Vol. 5",
+    "author": "Yoshihiro Togashi",
+    "volume": "5",
+    "material": "Manga",
+    "ageRating": "16",
+    "publisher": "VIZ Media",
+    "source": "https://www.viz.com/manga-books/manga/hunter-x-hunter-volume-5-0/product/531"
+  },
+  {
+    "isbn": "9781421582696",
+    "title": "My Hero Academia, Vol. 1",
+    "author": "Kohei Horikoshi",
+    "volume": "1",
+    "material": "Manga",
+    "ageRating": "13",
+    "publisher": "VIZ Media",
+    "source": "https://www.viz.com/manga-books/manga/my-hero-academia-volume-1-0/product/3767"
+  },
+  {
+    "isbn": "9781421582702",
+    "title": "My Hero Academia, Vol. 2",
+    "author": "Kohei Horikoshi",
+    "volume": "2",
+    "material": "Manga",
+    "ageRating": "13",
+    "publisher": "VIZ Media",
+    "source": "https://www.viz.com/manga-books/manga/my-hero-academia-volume-2-0/product/3768"
+  },
+  {
+    "isbn": "9781421585109",
+    "title": "My Hero Academia, Vol. 3",
+    "author": "Kohei Horikoshi",
+    "volume": "3",
+    "material": "Manga",
+    "ageRating": "13",
+    "publisher": "VIZ Media",
+    "source": "https://www.viz.com/manga-books/manga/my-hero-academia-volume-3-0/product/3769"
+  },
+  {
+    "isbn": "9781421585116",
+    "title": "My Hero Academia, Vol. 4",
+    "author": "Kohei Horikoshi",
+    "volume": "4",
+    "material": "Manga",
+    "ageRating": "13",
+    "publisher": "VIZ Media",
+    "source": "https://www.viz.com/manga-books/manga/my-hero-academia-volume-4-0/product/3770"
+  },
+  {
+    "isbn": "9781421587028",
+    "title": "My Hero Academia, Vol. 5",
+    "author": "Kohei Horikoshi",
+    "volume": "5",
+    "material": "Manga",
+    "ageRating": "13",
+    "publisher": "VIZ Media",
+    "source": "https://www.viz.com/manga-books/manga/my-hero-academia-volume-5-0/product/4858"
+  },
+  {
+    "isbn": "9781569319000",
+    "title": "Naruto, Vol. 1",
+    "author": "Masashi Kishimoto",
+    "volume": "1",
+    "material": "Manga",
+    "ageRating": "13",
+    "publisher": "VIZ Media",
+    "source": "https://www.viz.com/manga-books/manga/naruto-volume-1-0/product/91"
+  },
+  {
+    "isbn": "9781591161783",
+    "title": "Naruto, Vol. 2",
+    "author": "Masashi Kishimoto",
+    "volume": "2",
+    "material": "Manga",
+    "ageRating": "13",
+    "publisher": "VIZ Media",
+    "source": "https://www.viz.com/manga-books/manga/naruto-volume-2-0/product/92"
+  },
+  {
+    "isbn": "9781591161875",
+    "title": "Naruto, Vol. 3",
+    "author": "Masashi Kishimoto",
+    "volume": "3",
+    "material": "Manga",
+    "ageRating": "13",
+    "publisher": "VIZ Media",
+    "source": "https://www.viz.com/manga-books/manga/naruto-volume-3-0/product/93"
+  },
+  {
+    "isbn": "9781591163589",
+    "title": "Naruto, Vol. 4",
+    "author": "Masashi Kishimoto",
+    "volume": "4",
+    "material": "Manga",
+    "ageRating": "13",
+    "publisher": "VIZ Media",
+    "source": "https://www.viz.com/manga-books/manga/naruto-volume-4-0/product/311"
+  },
+  {
+    "isbn": "9781591163596",
+    "title": "Naruto, Vol. 5",
+    "author": "Masashi Kishimoto",
+    "volume": "5",
+    "material": "Manga",
+    "ageRating": "13",
+    "publisher": "VIZ Media",
+    "source": "https://www.viz.com/manga-books/manga/naruto-volume-5-0/product/312"
+  },
+  {
+    "isbn": "9781591167532",
+    "title": "Hunter x Hunter, Vol. 1",
+    "author": "Yoshihiro Togashi",
+    "volume": "1",
+    "material": "Manga",
+    "ageRating": "16",
+    "publisher": "VIZ Media",
+    "source": "https://www.viz.com/manga-books/manga/hunter-x-hunter-volume-1-0/product/339"
+  },
+  {
+    "isbn": "9781591167853",
+    "title": "Hunter x Hunter, Vol. 2",
+    "author": "Yoshihiro Togashi",
+    "volume": "2",
+    "material": "Manga",
+    "ageRating": "",
+    "publisher": "VIZ Media LLC",
+    "source": "https://www.simonandschuster.net/books/9781591167853"
+  },
+  {
+    "isbn": "9781591168492",
+    "title": "Hunter x Hunter, Vol. 3",
+    "author": "Yoshihiro Togashi",
+    "volume": "3",
+    "material": "Manga",
+    "ageRating": "",
+    "publisher": "VIZ Media LLC",
+    "source": "https://www.simonandschuster.net/books/9781591168492"
+  },
+  {
+    "isbn": "9781591169925",
+    "title": "Hunter x Hunter, Vol. 4",
+    "author": "Yoshihiro Togashi",
+    "volume": "4",
+    "material": "Manga",
+    "ageRating": "16",
+    "publisher": "VIZ Media",
+    "source": "https://www.viz.com/manga-books/manga/hunter-x-hunter-volume-4-0/product/530"
+  },
+  {
+    "isbn": "9781612624204",
+    "title": "Vinland Saga, Vol. 1",
+    "author": "Makoto Yukimura",
+    "volume": "1",
+    "material": "Manga",
+    "ageRating": "16",
+    "publisher": "Kodansha Comics",
+    "source": "https://www.penguinrandomhouseretail.com/book/?isbn=9781612624204"
+  },
+  {
+    "isbn": "9781612624211",
+    "title": "Vinland Saga, Vol. 2",
+    "author": "Makoto Yukimura",
+    "volume": "2",
+    "material": "Manga",
+    "ageRating": "16",
+    "publisher": "Kodansha Comics",
+    "source": "https://www.penguinrandomhouseretail.com/book/?isbn=9781612624211"
+  },
+  {
+    "isbn": "9781612624228",
+    "title": "Vinland Saga, Vol. 3",
+    "author": "Makoto Yukimura",
+    "volume": "3",
+    "material": "Manga",
+    "ageRating": "16",
+    "publisher": "Kodansha Comics",
+    "source": "https://www.penguinrandomhouseretail.com/book/?isbn=9781612624228"
+  },
+  {
+    "isbn": "9781612624235",
+    "title": "Vinland Saga, Vol. 4",
+    "author": "Makoto Yukimura",
+    "volume": "4",
+    "material": "Manga",
+    "ageRating": "16",
+    "publisher": "Kodansha Comics",
+    "source": "https://www.penguinrandomhouseretail.com/book/?isbn=9781612624235"
+  },
+  {
+    "isbn": "9781612624242",
+    "title": "Vinland Saga, Vol. 5",
+    "author": "Makoto Yukimura",
+    "volume": "5",
+    "material": "Manga",
+    "ageRating": "",
+    "publisher": "Kodansha Comics",
+    "source": "https://www.penguinrandomhouseretail.com/book/?isbn=9781612624242"
+  },
+  {
+    "isbn": "9781626922358",
+    "title": "Mushoku Tensei: Jobless Reincarnation, Vol. 1",
+    "author": "Rifujin Na Magonote",
+    "volume": "1",
+    "material": "Manga",
+    "ageRating": "",
+    "publisher": "Seven Seas Entertainment",
+    "source": "https://www.penguinrandomhouseretail.com/book/?isbn=9781626922358"
+  },
+  {
+    "isbn": "9781626922440",
+    "title": "Mushoku Tensei: Jobless Reincarnation, Vol. 2",
+    "author": "Rifujin Na Magonote",
+    "volume": "2",
+    "material": "Manga",
+    "ageRating": "",
+    "publisher": "Seven Seas Entertainment",
+    "source": "https://www.penguinrandomhouseretail.com/book/?isbn=9781626922440"
+  },
+  {
+    "isbn": "9781626922792",
+    "title": "Mushoku Tensei: Jobless Reincarnation, Vol. 3",
+    "author": "Rifujin Na Magonote",
+    "volume": "3",
+    "material": "Manga",
+    "ageRating": "",
+    "publisher": "Seven Seas Entertainment",
+    "source": "https://www.penguinrandomhouseretail.com/book/?isbn=9781626922792"
+  },
+  {
+    "isbn": "9781626923423",
+    "title": "Mushoku Tensei: Jobless Reincarnation, Vol. 4",
+    "author": "Rifujin Na Magonote",
+    "volume": "4",
+    "material": "Manga",
+    "ageRating": "",
+    "publisher": "Seven Seas Entertainment",
+    "source": "https://www.penguinrandomhouseretail.com/book/?isbn=9781626923423"
+  },
+  {
+    "isbn": "9781626924543",
+    "title": "Mushoku Tensei: Jobless Reincarnation, Vol. 5",
+    "author": "Rifujin Na Magonote",
+    "volume": "5",
+    "material": "Manga",
+    "ageRating": "",
+    "publisher": "Seven Seas Entertainment",
+    "source": "https://www.penguinrandomhouseretail.com/book/?isbn=9781626924543"
+  },
+  {
+    "isbn": "9781632360564",
+    "title": "A Silent Voice, Vol. 1",
+    "author": "Yoshitoki Oima",
+    "volume": "1",
+    "material": "Manga",
+    "ageRating": "",
+    "publisher": "Kodansha Comics",
+    "source": "https://www.penguinrandomhouseretail.com/book/?isbn=9781632360564"
+  },
+  {
+    "isbn": "9781632360571",
+    "title": "A Silent Voice, Vol. 2",
+    "author": "Yoshitoki Oima",
+    "volume": "2",
+    "material": "Manga",
+    "ageRating": "",
+    "publisher": "Kodansha Comics",
+    "source": "https://www.penguinrandomhouseretail.com/book/?isbn=9781632360571"
+  },
+  {
+    "isbn": "9781632360588",
+    "title": "A Silent Voice, Vol. 3",
+    "author": "Yoshitoki Oima",
+    "volume": "3",
+    "material": "Manga",
+    "ageRating": "",
+    "publisher": "Kodansha Comics",
+    "source": "https://www.penguinrandomhouseretail.com/book/?isbn=9781632360588"
+  },
+  {
+    "isbn": "9781632360595",
+    "title": "A Silent Voice, Vol. 4",
+    "author": "Yoshitoki Oima",
+    "volume": "4",
+    "material": "Manga",
+    "ageRating": "",
+    "publisher": "Kodansha Comics",
+    "source": "https://www.penguinrandomhouseretail.com/book/?isbn=9781632360595"
+  },
+  {
+    "isbn": "9781632360601",
+    "title": "A Silent Voice, Vol. 5",
+    "author": "Yoshitoki Oima",
+    "volume": "5",
+    "material": "Manga",
+    "ageRating": "",
+    "publisher": "Kodansha Comics",
+    "source": "https://www.penguinrandomhouseretail.com/book/?isbn=9781632360601"
+  },
+  {
+    "isbn": "9781638581277",
+    "title": "Berserk of Gluttony, Vol. 5",
+    "author": "Isshiki Ichika",
+    "volume": "5",
+    "material": "Light Novel",
+    "ageRating": "13",
+    "publisher": "Seven Seas Entertainment",
+    "source": "https://www.penguinrandomhouseretail.com/book/?isbn=9781638581277"
+  },
+  {
+    "isbn": "9781642751383",
+    "title": "Mushoku Tensei: Jobless Reincarnation, Vol. 1",
+    "author": "Rifujin Na Magonote",
+    "volume": "1",
+    "material": "Light Novel",
+    "ageRating": "16",
+    "publisher": "Seven Seas Entertainment",
+    "source": "https://www.penguinrandomhouseretail.com/book/?isbn=9781642751383"
+  },
+  {
+    "isbn": "9781642751406",
+    "title": "Mushoku Tensei: Jobless Reincarnation, Vol. 2",
+    "author": "Rifujin Na Magonote",
+    "volume": "2",
+    "material": "Light Novel",
+    "ageRating": "16",
+    "publisher": "Seven Seas Entertainment",
+    "source": "https://www.penguinrandomhouseretail.com/book/?isbn=9781642751406"
+  },
+  {
+    "isbn": "9781642757057",
+    "title": "Mushoku Tensei: Jobless Reincarnation, Vol. 3",
+    "author": "Rifujin Na Magonote",
+    "volume": "3",
+    "material": "Light Novel",
+    "ageRating": "16",
+    "publisher": "Seven Seas Entertainment",
+    "source": "https://www.penguinrandomhouseretail.com/book/?isbn=9781642757057"
+  },
+  {
+    "isbn": "9781645051794",
+    "title": "Mushoku Tensei: Jobless Reincarnation, Vol. 4",
+    "author": "Rifujin Na Magonote",
+    "volume": "4",
+    "material": "Light Novel",
+    "ageRating": "16",
+    "publisher": "Seven Seas Entertainment",
+    "source": "https://www.penguinrandomhouseretail.com/book/?isbn=9781645051794"
+  },
+  {
+    "isbn": "9781645052289",
+    "title": "Mushoku Tensei: Jobless Reincarnation, Vol. 5",
+    "author": "Rifujin Na Magonote",
+    "volume": "5",
+    "material": "Light Novel",
+    "ageRating": "16",
+    "publisher": "Seven Seas Entertainment",
+    "source": "https://www.penguinrandomhouseretail.com/book/?isbn=9781645052289"
+  },
+  {
+    "isbn": "9781648270680",
+    "title": "Berserk of Gluttony, Vol. 1",
+    "author": "Isshiki Ichika",
+    "volume": "1",
+    "material": "Light Novel",
+    "ageRating": "13",
+    "publisher": "Seven Seas Entertainment",
+    "source": "https://www.penguinrandomhouseretail.com/book/?isbn=9781648270680"
+  },
+  {
+    "isbn": "9781648270864",
+    "title": "Berserk of Gluttony, Vol. 2",
+    "author": "Isshiki Ichika",
+    "volume": "2",
+    "material": "Light Novel",
+    "ageRating": "13",
+    "publisher": "Seven Seas Entertainment",
+    "source": "https://www.penguinrandomhouseretail.com/book/?isbn=9781648270864"
+  },
+  {
+    "isbn": "9781648272424",
+    "title": "Berserk of Gluttony, Vol. 3",
+    "author": "Isshiki Ichika",
+    "volume": "3",
+    "material": "Light Novel",
+    "ageRating": "13",
+    "publisher": "Seven Seas Entertainment",
+    "source": "https://www.penguinrandomhouseretail.com/book/?isbn=9781648272424"
+  },
+  {
+    "isbn": "9781648273384",
+    "title": "Berserk of Gluttony, Vol. 4",
+    "author": "Isshiki Ichika",
+    "volume": "4",
+    "material": "Light Novel",
+    "ageRating": "13",
+    "publisher": "Seven Seas Entertainment",
+    "source": "https://www.penguinrandomhouseretail.com/book/?isbn=9781648273384"
+  },
+  {
+    "isbn": "9781974710027",
+    "title": "Jujutsu Kaisen, Vol. 1",
+    "author": "Gege Akutami",
+    "volume": "1",
+    "material": "Manga",
+    "ageRating": "16",
+    "publisher": "VIZ Media",
+    "source": "https://www.viz.com/manga-books/manga/jujutsu-kaisen-volume-1-0/product/6116"
+  },
+  {
+    "isbn": "9781974710034",
+    "title": "Jujutsu Kaisen, Vol. 2",
+    "author": "Gege Akutami",
+    "volume": "2",
+    "material": "Manga",
+    "ageRating": "16",
+    "publisher": "VIZ Media",
+    "source": "https://www.viz.com/manga-books/manga/jujutsu-kaisen-volume-2-0/product/6163"
+  },
+  {
+    "isbn": "9781974710041",
+    "title": "Jujutsu Kaisen, Vol. 3",
+    "author": "Gege Akutami",
+    "volume": "3",
+    "material": "Manga",
+    "ageRating": "16",
+    "publisher": "VIZ Media",
+    "source": "https://www.viz.com/manga-books/manga/jujutsu-kaisen-volume-3-0/product/6227"
+  },
+  {
+    "isbn": "9781974714803",
+    "title": "Jujutsu Kaisen, Vol. 4",
+    "author": "Gege Akutami",
+    "volume": "4",
+    "material": "Manga",
+    "ageRating": "16",
+    "publisher": "VIZ Media",
+    "source": "https://www.viz.com/manga-books/manga/jujutsu-kaisen-volume-4-0/product/6291"
+  },
+  {
+    "isbn": "9781974714810",
+    "title": "Jujutsu Kaisen, Vol. 5",
+    "author": "Gege Akutami",
+    "volume": "5",
+    "material": "Manga",
+    "ageRating": "16",
+    "publisher": "VIZ Media",
+    "source": "https://www.viz.com/manga-books/manga/jujutsu-kaisen-volume-5-0/product/6364"
+  },
+  {
+    "isbn": "9781975303112",
+    "title": "86--EIGHTY-SIX, Vol. 3: Run Through the Battlefront (Finish)",
+    "author": "Asato Asato",
+    "volume": "3",
+    "material": "Light Novel",
+    "ageRating": "16",
+    "publisher": "Yen Press",
+    "source": "https://yenpress.com/titles/9781975303112-86-eighty-six-vol-3-light-novel"
+  },
+  {
+    "isbn": "9781975303129",
+    "title": "86--EIGHTY-SIX, Vol. 1",
+    "author": "Asato Asato",
+    "volume": "1",
+    "material": "Light Novel",
+    "ageRating": "16",
+    "publisher": "Yen Press",
+    "source": "https://yenpress.com/titles/9781975303129-86-eighty-six-vol-1-light-novel"
+  },
+  {
+    "isbn": "9781975303143",
+    "title": "86--EIGHTY-SIX, Vol. 2: Run Through the Battlefront (Start)",
+    "author": "Asato Asato",
+    "volume": "2",
+    "material": "Light Novel",
+    "ageRating": "16",
+    "publisher": "Yen Press",
+    "source": "https://yenpress.com/titles/9781975303143-86-eighty-six-vol-2-light-novel"
+  },
+  {
+    "isbn": "9781975303167",
+    "title": "86--EIGHTY-SIX, Vol. 4: Under Pressure",
+    "author": "Asato Asato",
+    "volume": "4",
+    "material": "Light Novel",
+    "ageRating": "16",
+    "publisher": "Yen Press",
+    "source": "https://yenpress.com/titles/9781975303167-86-eighty-six-vol-4-light-novel"
+  },
+  {
+    "isbn": "9781975399252",
+    "title": "86--EIGHTY-SIX, Vol. 5: Death, Be Not Proud",
+    "author": "Asato Asato",
+    "volume": "5",
+    "material": "Light Novel",
+    "ageRating": "16",
+    "publisher": "Yen Press",
+    "source": "https://yenpress.com/titles/9781975399252-86-eighty-six-vol-5-light-novel"
+  }
+]

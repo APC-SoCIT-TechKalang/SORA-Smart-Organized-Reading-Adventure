@@ -1,4 +1,7 @@
 "use client";
+import { EnrichmentDiagnostics } from "./EnrichmentDiagnostics";
+import type { EnrichmentReport } from "../../lib/enrichment-diagnostic-report";
+
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -65,11 +68,13 @@ const initial = {
 };
 type FormKey = keyof typeof initial;
 type LookupResponse = {
+  unsupportedAgeRating?: boolean;
+  diagnosticReport?: EnrichmentReport;
   archived?: boolean;
   source: "catalog" | "isbn";
   existingBookId: number | null;
   warnings: string[];
-  metadata: Partial<typeof initial>;
+  metadata: Partial<typeof initial> & { binding?: string };
   coverCandidates?: string[];
   sources?: string[];
   fieldSources?: Partial<Record<FormKey, string>>;
@@ -92,6 +97,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
   const [form, setForm] = useState(() => ({ ...initial, acquisition_date: registrationDate() }));
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const [unsupportedAgeRating,setUnsupportedAgeRating] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
   const [createdLabels, setCreatedLabels] = useState<BookLabel[]>([]);
   const [coverFailed, setCoverFailed] = useState(false);
@@ -101,6 +107,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
   const [fileError, setFileError] = useState("");
   const [localPreview, setLocalPreview] = useState("");
   const [lookingUp, setLookingUp] = useState(false);
+  const [diagnosticReport, setDiagnosticReport] = useState<EnrichmentReport>();
   const [lookupMessage, setLookupMessage] = useState("");
   const [lookupWarnings, setLookupWarnings] = useState<string[]>([]);
   const [lookupSources, setLookupSources] = useState<string[]>([]);
@@ -176,7 +183,9 @@ export function CompleteAddVolume({ data, close, run }: Props) {
     setTitleSearchMessage("");
     setExistingBookId(null);
     setArchived(false);
+    setUnsupportedAgeRating(false);
     setLookupSource(null);
+    setDiagnosticReport(undefined);
     setLookupMessage("");
     setLookupWarnings([]);
     setLookupSources([]); setFieldSources({}); setAiFields([]); setReviewFields([]); setTitleSearchAvailable(false);
@@ -263,6 +272,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
             autoFilled.current.add(key);
           }
         }
+        if (!manuallyEdited.current.has("format") && result.metadata.binding && result.metadata.format !== "Digital") next.format = result.metadata.binding;
         if (result.metadata.format === "Digital") {
           next.format = "Digital";
           autoFilled.current.add("format");
@@ -277,8 +287,10 @@ export function CompleteAddVolume({ data, close, run }: Props) {
         setCoverIndex(0);
         setCoverFailed(false);
       }
+      setUnsupportedAgeRating(result.unsupportedAgeRating === true);
       setExistingBookId(result.existingBookId);
       setArchived(!!result.archived);
+      setDiagnosticReport(result.diagnosticReport);
       setLookupSource(result.source);
       setLookupWarnings([...(lookupNumber !== form.isbn ? [`Check the completed ISBN against the book: ${lookupNumber}.`] : []), ...(result.warnings || []).filter(warning => /conflict|omnibus/i.test(warning))]);
       setLookupSources(result.sources || []);
@@ -453,6 +465,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (submitting) return;
+    if (unsupportedAgeRating) { setSubmitError("The source age rating cannot be represented safely. Ask an administrator; do not downgrade the rating."); return; }
     if (form.format === "Digital") { setSubmitError("Scan the ISBN printed on the physical book. This edition is digital."); return; }
     if (archived) { setSubmitError("Restore the archived edition before adding a physical copy."); return; }
     setShowErrors(true);
@@ -712,6 +725,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
                 {lookupMessage}
               </p>
             )}
+            <EnrichmentDiagnostics value={diagnosticReport}/>
             {lookupSource && (
               <div className="mt-3 rounded-xl border border-[#dfcfbe] bg-[#fffaf1] px-3.5 py-3 text-xs leading-5 text-[#795a42]" role="status">
                 <p className="font-semibold text-[#6f462c]">{lookupSource === "catalog" ? "Existing edition found" : "ISBN lookup complete"}</p>
@@ -976,20 +990,6 @@ export function CompleteAddVolume({ data, close, run }: Props) {
                   <option>Manga</option>
                   <option>Light Novel</option>
                   {usesReplacementSchema ? <option>Adult Manga</option> : <><option>Novel</option><option>Comic</option><option>Art Book</option><option>Guidebook</option><option>Magazine</option><option>Other</option></>}
-                </select>
-              </label>
-              <label className={label}>
-                Format
-                <select
-                  value={form.format}
-                  disabled={form.format === "Digital" && autoFilled.current.has("format")}
-                  onChange={(event) => update("format", event.target.value)}
-                  className={input}
-                >
-                  <option>Physical</option>
-                  <option>Hardcover</option>
-                  <option>Paperback</option>
-                  <option>Digital</option>
                 </select>
               </label>
             </div>

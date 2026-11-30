@@ -23,8 +23,9 @@ const genreAliases = {
   'sports': ['Sports'],
   'humor': ['Comedy'],
   'humour': ['Comedy'],
+  'superheroes': ['Superhero'],
 };
-const merchandising = /^(?:anime tie.in|media tie.in|movie tie.in|adaptations?|award winners?|paperback|digital)$/i;
+const merchandising = /^(?:(?:anime|media|movie|movie & tv) tie.ins?|adaptations?|award winners?|paperback|digital|manga & graphic novels|more (?:manga|graphic novels)[.…]*|pop culture|film & tv|license & brand publishing|modern fiction|graphic novel)$/i;
 
 export function normalizeGenreLabels(input, limit = 10, excluded = []) {
   const values = Array.isArray(input) ? input : [input];
@@ -52,4 +53,13 @@ export function normalizeGenreLabels(input, limit = 10, excluded = []) {
     if (result.length >= limit) break;
   }
   return result;
+}
+
+/** Source taxonomies often mix story genres with themes and tropes. */
+export function catalogFacets(genres, themes = '') {
+  const thematic = /^(?:isekai|reincarnation|school life|military|military conflict|video game related|video games|cooking|food|friendship|family|revenge|survival|coming of age|political intrigue)$/i;
+  const labels = normalizeGenreLabels(genres);
+  const supplied = (Array.isArray(themes) ? themes : [themes]).flatMap(value => String(value).split(/[,;|]+/)).map(value => value.trim()).filter(Boolean);
+  const combined = [...supplied, ...labels.filter(value => thematic.test(value))];
+  return { genres: labels.filter(value => !thematic.test(value)), themes: [...new Map(combined.map(value => [value.toLowerCase(), value])).values()] };
 }

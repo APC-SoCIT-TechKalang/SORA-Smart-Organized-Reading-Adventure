@@ -1,4 +1,6 @@
 "use client";
+import { standardCatalogTitle } from '../../../../shared/catalog-display-title.mjs';
+
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -288,7 +290,7 @@ function RecordRow({ row, covers, selected, pending, onOpen, onRemove }: {
         aria-expanded={row.kind === "copy" ? undefined : selected}
         onClick={event => onOpen(row, event.currentTarget)}>
         {row.kind === "group" && covers && (row.cover ? <CoverThumbnail url={row.cover} /> : <span className="catalogue-thumb"><BookOpen size={14} aria-hidden="true" /></span>)}
-        <span className="min-w-0"><strong className="block truncate" title={row.title}>{row.title}</strong>
+        <span className="min-w-0"><strong className="block truncate" title={row.title}>{standardCatalogTitle(row.title)}</strong>
           <small className="block truncate text-[#735843]">{row.author || "Unknown author"}{row.kind === "copy" && row.volume !== null ? ` · Vol. ${row.volume}` : ""}</small></span>
       </button>
     </th>
@@ -422,9 +424,9 @@ function VolumeRow({ volume, open, onToggle, single, onAction, onRemove, revisio
   ] as const;
   return <article className={`border-b border-[#e8dbce] p-4 transition ${selected ? "bg-[#fff8e9] shadow-[inset_3px_0_0_#a94c1d]" : "bg-transparent"}`}>
     {selectable && <label className={`mb-2 inline-flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-[11px] font-bold transition ${selected ? "bg-[#943b16] text-white" : "border border-[#dfc9ab] bg-white text-[#745139] hover:bg-[#fff8e9]"}`}><input type="checkbox" checked={selected} onChange={onSelect} className={`h-3.5 w-3.5 ${selected ? "accent-white" : "accent-[#913b18]"}`} /> {selected ? "Selected" : "Select"} {number !== null ? `volume ${number}` : "volume"}</label>}
-    {single ? <h3 className="text-sm font-semibold">{book.title}</h3> :
+    {single ? <h3 className="text-sm font-semibold">{standardCatalogTitle(book.title,book.series_name,book.volume_number,book.book_type)}</h3> :
       <button type="button" aria-expanded={open} aria-controls={detailsId} onClick={onToggle} className="flex w-full items-start justify-between gap-2 text-left text-sm font-semibold">
-        <span>{number !== null ? `Vol. ${number} · ` : ""}{book.title}</span><ChevronRight size={16} className={`shrink-0 ${open ? "rotate-90" : ""}`} aria-hidden="true" />
+        <span>{number !== null ? `Vol. ${number} · ` : ""}{standardCatalogTitle(book.title,book.series_name,book.volume_number,book.book_type)}</span><ChevronRight size={16} className={`shrink-0 ${open ? "rotate-90" : ""}`} aria-hidden="true" />
       </button>}
     <p className="mt-1 text-xs text-[#735843]">{book.author || "Unknown author"} · {copies.toLocaleString()} copies · {reads.toLocaleString()} reads</p>
     <div id={detailsId} hidden={!open}>

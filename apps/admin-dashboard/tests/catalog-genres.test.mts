@@ -1,12 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { genreNeedsReview, normalizeGenreLabels } from '../../../shared/catalog-genres.ts';
+import { genreNeedsReview, normalizeGenreLabels, catalogFacets } from '../../../shared/catalog-genres.ts';
 import { cleanBookGenres, parseBookBatch, bulkRowError } from '../components/admin/book-batch.ts';
 
 test('normalizes English genres and removes source identifiers and material labels', () => {
   const raw = 'franchise:葬送のフリーレン, fantasy, slice of life, FANTASY, science fiction, romantic comedy, school life, Manga, subjectid:12345';
   assert.deepEqual(normalizeGenreLabels(raw), ['Fantasy', 'Slice of Life', 'Science Fiction', 'Romantic Comedy', 'School Life']);
-  assert.deepEqual(cleanBookGenres(raw), normalizeGenreLabels(raw));
+  assert.deepEqual(cleanBookGenres(raw), ['Fantasy', 'Slice of Life', 'Science Fiction', 'Romantic Comedy']);
+  assert.deepEqual(catalogFacets(raw).themes, ['School Life']);
   assert.equal(genreNeedsReview(raw), true);
   assert.deepEqual(normalizeGenreLabels('Fantasy, Example Series', 10, ['Example Series']), ['Fantasy']);
 });

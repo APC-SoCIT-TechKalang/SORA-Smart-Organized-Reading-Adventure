@@ -19,6 +19,7 @@ test('compiled BON starts in plain Node without TypeScript source files or loade
     await writeFile(path.join(api, 'bon-chat.js'), compiled.outputText);
     await writeFile(path.join(out, 'package.json'), '{"type":"module"}');
     await copyFile(path.join(root, 'shared/catalog-genres.mjs'), path.join(out, 'shared/catalog-genres.mjs'));
+    await copyFile(path.join(root, 'shared/catalog-display-title.mjs'), path.join(out, 'shared/catalog-display-title.mjs'));
     await writeFile(path.join(out, 'check.mjs'), `
       import assert from 'node:assert/strict';
       import handler from './apps/bonbon-ui-user/api/bon-chat.js';
