@@ -111,3 +111,9 @@ test('reader history comes from authenticated activity and verified catalog IDs'
     if (previousSchema === undefined) delete process.env.VITE_SORA_SCHEMA; else process.env.VITE_SORA_SCHEMA = previousSchema;
   }
 });
+
+test('BON ranks short abbreviations and Japanese names from verified catalog aliases',()=>{
+  const record={id:'1',title:'A Verified Work',author:'Penname',genre:'Fantasy',synopsis:'',availableCopies:1,alternativeTitles:['AW'],originalTitle:'\u7269\u8a9e'};
+  const other={id:'2',title:'Awakened',author:'Other Creator',genre:'Fantasy',synopsis:'',availableCopies:1};
+  for(const query of ['Do you have AW?','Do you have \u7269\u8a9e?']) assert.ok(recommendationScore(record,query,[],[]) > recommendationScore(other,query,[],[]));
+});

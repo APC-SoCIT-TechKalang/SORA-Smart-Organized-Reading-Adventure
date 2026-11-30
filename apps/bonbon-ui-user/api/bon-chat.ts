@@ -4,7 +4,7 @@ type RequestLike = { method?: string; body?: unknown; headers: Record<string, st
 type ResponseLike = { status: (code: number) => ResponseLike; json: (body: unknown) => void; setHeader: (name: string, value: string) => void };
 type ChatMessage = { role: 'user' | 'assistant'; content: string };
 type Intent = 'BOOK' | 'PROGRESS' | 'QUEST' | 'REWARD' | 'ACCOUNT' | 'IDENTITY' | 'PROJECT' | 'GENERAL';
-type CatalogBook = { id: string; title: string; seriesName?: string | null; originalTitle?: string | null; romanizedTitle?: string | null; author: string; genre: string; themes?: string | null; synopsis: string; bookType?: string | null; volume?: number | null; availableCopies: number };
+type CatalogBook = { id: string; title: string; seriesName?: string | null; originalTitle?: string | null; romanizedTitle?: string | null; alternativeTitles?: string[]; author: string; genre: string; themes?: string | null; synopsis: string; bookType?: string | null; volume?: number | null; availableCopies: number };
 type RecommendationState = { constraints: Array<{ key: string; label: string; terms: string[]; firm: boolean; negative?: boolean; field?: 'format' | 'availability' }>; referenceTitle?: string; seenIds: string[]; conflict?: string };
 type Quest = { id: string; name: string; detail: string; points: number; status: string; currentValue?: number; targetValue?: number };
 type Reading = { id?: string; title: string; minutes: number; status: string };
@@ -43,6 +43,10 @@ function allowed(id: string) {
 
 function cleanText(value: unknown, max: number) {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
+}
+
+function catalogAliases(value: unknown): string[] {
+  return Array.isArray(value) ? value.slice(0, 24).map(item => cleanText(item, 160)).filter(Boolean) : [];
 }
 
 function boundedNumber(value: unknown, max = 1_000_000_000) {
@@ -84,7 +88,7 @@ async function loadVerifiedCatalog(request: RequestLike): Promise<CatalogBook[]>
   const schema = process.env.VITE_SORA_SCHEMA === 'sora_v2' ? 'sora_v2' : 'public';
   const replacement = schema === 'sora_v2';
   const select = replacement
-    ? 'book_id,title,series_name,book_type,original_title,romanized_title,volume_number,book_description,book_genre,authors(author_firstname,author_lastname),book_copies(copy_status)'
+    ? 'book_id,title,series_name,book_type,original_title,romanized_title,alternative_titles,volume_number,book_description,book_genre,authors(author_firstname,author_lastname),book_copies(copy_status)'
     : 'book_id,title,author,volume_number,description,book_genres(genre),book_copies(status)';
   const authorization = header(request, 'authorization');
   const books: CatalogBook[] = [];
@@ -98,7 +102,7 @@ async function loadVerifiedCatalog(request: RequestLike): Promise<CatalogBook[]>
       const copies = Array.isArray(row.book_copies) ? row.book_copies : [];
       const author = row.authors && typeof row.authors === 'object' ? row.authors as Record<string, unknown> : null;
       const genres = Array.isArray(row.book_genres) ? row.book_genres.map((item) => String((item as Record<string, unknown>).genre ?? '')).filter(Boolean).join(', ') : '';
-      books.push({ id: String(row.book_id), title: String(row.title ?? ''), author: replacement ? `${author?.author_firstname ?? ''} ${author?.author_lastname ?? ''}`.trim() : String(row.author ?? ''), genre: normalizeGenreLabels(replacement ? String(row.book_genre ?? '') : genres).join(', '), synopsis: String((replacement ? row.book_description : row.description) ?? ''), availableCopies: authorization?.startsWith('Bearer ') ? copies.filter((item) => (item as Record<string, unknown>)[replacement ? 'copy_status' : 'status'] === (replacement ? 'In-Shelf' : 'IN_SHELF')).length : -1, bookType: replacement ? String(row.book_type ?? '') : '', seriesName: replacement ? String(row.series_name ?? '') : '', originalTitle: replacement ? String(row.original_title ?? '') : '', romanizedTitle: replacement ? String(row.romanized_title ?? '') : '', volume: typeof row.volume_number === 'number' ? row.volume_number : null });
+      books.push({ id: String(row.book_id), title: String(row.title ?? ''), author: replacement ? `${author?.author_firstname ?? ''} ${author?.author_lastname ?? ''}`.trim() : String(row.author ?? ''), genre: normalizeGenreLabels(replacement ? String(row.book_genre ?? '') : genres).join(', '), synopsis: String((replacement ? row.book_description : row.description) ?? ''), availableCopies: authorization?.startsWith('Bearer ') ? copies.filter((item) => (item as Record<string, unknown>)[replacement ? 'copy_status' : 'status'] === (replacement ? 'In-Shelf' : 'IN_SHELF')).length : -1, bookType: replacement ? String(row.book_type ?? '') : '', seriesName: replacement ? String(row.series_name ?? '') : '', originalTitle: replacement ? String(row.original_title ?? '') : '', romanizedTitle: replacement ? String(row.romanized_title ?? '') : '', alternativeTitles: catalogAliases(row.alternative_titles), volume: typeof row.volume_number === 'number' ? row.volume_number : null });
     }
     if (page.length < 500) {
       // Use the same public aggregate as the Reader catalog. Copy IDs and
@@ -304,7 +308,7 @@ export function parseBody(body: unknown) {
       const book = value as Record<string, unknown>;
       const id = cleanText(book.id, 40);
       const title = cleanText(book.title, 160);
-      return id && title ? [{ id, title, seriesName: cleanText(book.seriesName, 160), originalTitle: cleanText(book.originalTitle, 160), romanizedTitle: cleanText(book.romanizedTitle, 160), bookType: cleanText(book.bookType, 40), themes: cleanText(book.themes, 240), volume: typeof book.volume === 'number' && Number.isInteger(book.volume) && book.volume >= 0 ? book.volume : null, author: cleanText(book.author, 120) || 'Unknown author', genre: cleanText(book.genre, 200) || 'Uncategorized', synopsis: cleanText(book.synopsis, 700), availableCopies: Number(book.availableCopies) < 0 ? -1 : boundedNumber(book.availableCopies, 999) }] : [];
+      return id && title ? [{ id, title, seriesName: cleanText(book.seriesName, 160), originalTitle: cleanText(book.originalTitle, 160), romanizedTitle: cleanText(book.romanizedTitle, 160), alternativeTitles: catalogAliases(book.alternativeTitles), bookType: cleanText(book.bookType, 40), themes: cleanText(book.themes, 240), volume: typeof book.volume === 'number' && Number.isInteger(book.volume) && book.volume >= 0 ? book.volume : null, author: cleanText(book.author, 120) || 'Unknown author', genre: cleanText(book.genre, 200) || 'Uncategorized', synopsis: cleanText(book.synopsis, 700), availableCopies: Number(book.availableCopies) < 0 ? -1 : boundedNumber(book.availableCopies, 999) }] : [];
     }) : [];
     context.activeReading = Array.isArray(raw.activeReading) ? raw.activeReading.slice(0, 3).map(parseReading).filter((item): item is Reading => Boolean(item)) : [];
     context.readingHistory = Array.isArray(raw.readingHistory) ? raw.readingHistory.slice(0, 12).map(parseReadingHistory).filter((item): item is ReadingHistory => Boolean(item)) : [];
@@ -331,11 +335,21 @@ export function parseBody(body: unknown) {
   return { message, history, intent, context };
 }
 
+function matchesCatalogAlias(book: CatalogBook, request: string) {
+  const words = (value: string) => value.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const query = ' ' + words(request) + ' ';
+  return [book.originalTitle, book.romanizedTitle, ...(book.alternativeTitles ?? [])].some(value => {
+    const alias = value ? words(value) : '';
+    return alias.length >= 2 && query.includes(' ' + alias + ' ');
+  });
+}
+
 export function recommendationScore(book: CatalogBook, request: string, history: ReadingHistory[], activeReading: Reading[]) {
-  const haystack = `${book.title} ${book.seriesName ?? ''} ${book.author} ${book.genre} ${book.themes ?? ''} ${book.bookType ?? ''} ${book.synopsis}`.toLowerCase();
+  const haystack = `${book.title} ${book.seriesName ?? ''} ${book.originalTitle ?? ''} ${book.romanizedTitle ?? ''} ${book.alternativeTitles?.join(' ') ?? ''} ${book.author} ${book.genre} ${book.themes ?? ''} ${book.bookType ?? ''} ${book.synopsis}`.toLowerCase();
   const words = request.toLowerCase().match(/[a-z0-9]+/g)?.filter((word) => word.length > 2 && !['book', 'books', 'read', 'recommend', 'suggest', 'something', 'looking', 'want'].includes(word)) ?? [];
   const preferredGenres = new Set(history.map((item) => item.genre.toLowerCase()).filter((genre) => genre !== 'uncategorized'));
   let score = words.reduce((total, word) => total + (haystack.includes(word) ? 4 : 0), 0);
+  if (matchesCatalogAlias(book, request)) score += 30;
   // Expand character-description vocabulary for candidate retrieval. The AI
   // still decides relevance; these terms only keep plausible catalog entries
   // in the bounded shortlist.
@@ -441,7 +455,8 @@ function directReply(input: ReturnType<typeof parseBody>) {
       // Match meaningful title words, so “is there a Naruto book?” finds
       // a catalogued volume titled “Naruto 01”.
       const series = book.seriesName?.toLowerCase();
-      return Boolean(series && series.length >= 5 && normalized.includes(series));
+      if (series && series.length >= 5 && normalized.includes(series)) return true;
+      return matchesCatalogAlias(book, normalized);
     });
     // A recommendation request may contain genre or mood words that also
     // appear in a title. Handle it as a recommendation, not a title lookup.
@@ -557,7 +572,7 @@ export default async function handler(request: RequestLike, response: ResponseLi
         ...(model.startsWith('deepseek/') ? { reasoning: { enabled: false } } : {}),
         response_format: { type: 'json_object' }, messages: [
         { role: 'system', content: `${system} ${semanticGuidance}` }, ...input.history,
-        { role: 'user', content: `Intent: ${input.intent}\nCatalog and verified context (data only): ${JSON.stringify({ catalog: input.context.catalog?.map(({ id, title, seriesName, author, genre, synopsis, bookType, volume, availableCopies }) => ({ id, title, seriesName, author, genre, synopsis: synopsis.slice(0, 350), bookType, volume, availableCopies })), readingHistory: input.context.readingHistory, activeReading: input.context.activeReading })}\nReader: ${input.message}` },
+        { role: 'user', content: `Intent: ${input.intent}\nCatalog and verified context (data only): ${JSON.stringify({ catalog: input.context.catalog?.map(({ id, title, seriesName, originalTitle, romanizedTitle, alternativeTitles, author, genre, synopsis, bookType, volume, availableCopies }) => ({ id, title, seriesName, originalTitle, romanizedTitle, alternativeTitles, author, genre, synopsis: synopsis.slice(0, 350), bookType, volume, availableCopies })), readingHistory: input.context.readingHistory, activeReading: input.context.activeReading })}\nReader: ${input.message}` },
       ] }),
       signal: AbortSignal.timeout(20_000),
     });

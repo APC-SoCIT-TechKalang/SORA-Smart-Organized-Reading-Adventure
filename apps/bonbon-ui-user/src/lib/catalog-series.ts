@@ -77,7 +77,7 @@ export function matchesCatalogGroup(group: CatalogSeries, query: string): boolea
   if (!needle) return true;
   const fields = [group.title, group.author, group.genre,
     ...group.volumes.flatMap(volume => [volume.title, volume.author, volume.genre, volume.isbn ?? '',
-      volume.seriesName ?? '', volume.originalTitle ?? '', volume.romanizedTitle ?? '', volume.themes ?? '', volume.synopsis,
+      volume.seriesName ?? '', volume.originalTitle ?? '', volume.romanizedTitle ?? '', ...(volume.alternativeTitles ?? []), volume.themes ?? '', volume.synopsis,
       `${group.title} volume ${catalogVolumeNumber(volume) ?? ''}`, `${group.title} vol ${catalogVolumeNumber(volume) ?? ''}`])];
   return fields.some(value => normalize(value).includes(needle));
 }

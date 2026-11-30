@@ -41,6 +41,7 @@ const initial = {
   title: "",
   original_title: "",
   romanized_title: "",
+  alternative_titles: "",
   author: "",
   contributors: "",
   series_name: "",
@@ -508,15 +509,16 @@ export function CompleteAddVolume({ data, close, run }: Props) {
         }
         const genres = normalizeGenreLabels(form.genres);
         if (usesReplacementSchema) {
+          if (!existingBookId && form.format === "Digital") return { error: new Error("This ISBN identifies a digital edition. Enter the ISBN printed on the physical book.") };
           const creatorNames = form.author.split(",").map((name) => name.trim()).filter(Boolean);
           const authorParts = (creatorNames[0] ?? "").split(/\s+/).filter(Boolean);
           const authorFirst = authorParts.shift() ?? "";
           const authorLast = authorParts.join(" ");
           const contributorNames = [form.contributors.trim(), ...creatorNames.slice(1)].filter(Boolean).join(", ");
           const ageRating = Number.parseInt(form.age_rating, 10);
-          if (!authorFirst || !authorLast)
+          if (!authorFirst)
             return {
-              error: new Error("Enter the author's first and last name."),
+              error: new Error("Enter the credited author name."),
             };
           if (![0, 13, 16].includes(ageRating))
             return {
@@ -537,7 +539,7 @@ export function CompleteAddVolume({ data, close, run }: Props) {
               condition_notes: clean(form.condition_notes),
               cover_image_url: coverUrl,
               metadata: {
-              original_title: clean(form.original_title), romanized_title: clean(form.romanized_title),
+              original_title: clean(form.original_title), romanized_title: clean(form.romanized_title), alternative_titles: clean(form.alternative_titles),
               contributors: clean(contributorNames), series_name: clean(form.series_name), volume_number: clean(form.volume_number),
               publisher: clean(form.publisher), publication_date: clean(form.publication_date), imprint: clean(form.imprint), format: form.format,
               demographic: clean(form.demographic), themes: clean(form.themes), description: clean(form.description),

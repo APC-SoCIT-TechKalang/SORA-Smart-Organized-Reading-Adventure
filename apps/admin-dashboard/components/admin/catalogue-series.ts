@@ -82,7 +82,7 @@ export function searchCatalogue(groups: CatalogueGroup[], query: string) {
     const matchingVolumes = !needle || normalize(group.title).includes(needle)
       ? group.volumes
       : group.volumes.filter(book => {
-        const fields = [book.title, book.author, book.original_title, book.romanized_title, book.isbn,
+        const fields = [book.title, book.author, book.original_title, book.romanized_title, ...(book.alternative_titles ?? []), book.isbn,
           ...book.book_genres.map(item => item.genre)];
         if (normalize(fields.join(" ")).includes(needle)) return true;
 

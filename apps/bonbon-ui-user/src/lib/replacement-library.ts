@@ -15,6 +15,7 @@ interface ReplacementBook {
   title: string;
   original_title: string | null;
   romanized_title: string | null;
+  alternative_titles?: string[];
   isbn: string | null;
   volume_number: number | null;
   publisher: string | null;
@@ -109,13 +110,14 @@ function toVolume(book: ReplacementBook, signedIn: boolean, publicAvailable?: nu
     publisher: book.publisher,
     originalTitle: book.original_title,
     romanizedTitle: book.romanized_title,
+    alternativeTitles: book.alternative_titles,
   };
 }
 
 export async function loadReplacementLibrary(session: Session | null): Promise<ReplacementLibraryData> {
   const books = await readAll<ReplacementBook>(
     'books',
-    'book_id,title,series_name,book_type,themes,created_at,original_title,romanized_title,isbn,volume_number,publisher,book_description,coverimage_url,book_genre,archived_at,authors(author_firstname,author_lastname)'
+    'book_id,title,series_name,book_type,themes,created_at,original_title,romanized_title,alternative_titles,isbn,volume_number,publisher,book_description,coverimage_url,book_genre,archived_at,authors(author_firstname,author_lastname)'
       + (session ? ',book_copies(copy_id,copy_status,shelf_location)' : ''),
     'book_id',
   );

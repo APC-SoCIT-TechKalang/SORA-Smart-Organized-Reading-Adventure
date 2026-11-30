@@ -10,6 +10,7 @@ export type BulkBookRow = {
   author: string;
   original_title: string;
   romanized_title: string;
+  alternative_titles?: string;
   contributors: string;
   series_name: string;
   volume_number: string;
@@ -41,7 +42,7 @@ export function removeQueuedRows(rows: BulkBookRow[], ids: ReadonlySet<string>) 
 }
 
 export const emptyBulkRow = (): BulkBookRow => ({
-  isbn: "", title: "", author: "", original_title: "", romanized_title: "",
+  isbn: "", title: "", author: "", original_title: "", romanized_title: "", alternative_titles: "",
   contributors: "", series_name: "", volume_number: "", publisher: "",
   publication_date: "", imprint: "", genre: "", tags: "", demographic: "",
   description: "", format: "Physical",
@@ -93,6 +94,7 @@ export function parseBookBatch(text: string): BulkBookRow[] {
       title: column(record, "title"), author: column(record, "author"),
       original_title: column(record, "originaltitle"),
       romanized_title: column(record, "romanizedtitle"),
+      alternative_titles: column(record, "alternativetitles", "aliases"),
       contributors: column(record, "contributors"),
       series_name: column(record, "series", "seriesname"),
       volume_number: column(record, "volume", "volumenumber"),
@@ -120,11 +122,12 @@ export function parseBookBatch(text: string): BulkBookRow[] {
 
 export function bulkRowError(row: BulkBookRow) {
   if (row.archived) return "Restore this archived edition or remove it from the queue before registration.";
+  if (!row.existingBookId && row.format === "Digital") return "This ISBN identifies a digital edition. Enter the ISBN printed on the physical book.";
   if (!validBookIsbn(row.isbn)) return "Enter a valid ISBN-10 or ISBN-13.";
   if (!Number.isInteger(row.quantity) || row.quantity < 1 || row.quantity > 100) return "Quantity must be between 1 and 100 copies per row.";
   if (!/^Shelf A[1-5]$/.test(row.shelf_location)) return "Select a shelf.";
   if (!row.existingBookId && !row.title.trim()) return "Title is required.";
-  if (!row.existingBookId && row.author.trim().split(/\s+/).length < 2) return "Author first and last name are required.";
+  if (!row.existingBookId && !row.author.trim()) return "Enter the credited author name.";
   if (!row.existingBookId && !cleanBookGenres(row.genre).length) return "Choose a meaningful genre; source identifiers and material types are not genres.";
   if (!row.existingBookId && !["0", "13", "16"].includes(row.age_rating)) return "Choose Everyone, Teen, or Older Teen.";
   if (!row.existingBookId && !["Manga", "Light Novel", "Adult Manga"].includes(row.book_type)) return "Choose a book type.";
@@ -169,8 +172,8 @@ export function expandBookQuantities(rows: BulkBookRow[]) {
 }
 
 export const bookImportTemplate = [
-  "isbn,title,author,original_title,romanized_title,contributors,series_name,volume_number,publisher,publication_date,imprint,genre,tags,demographic,description,book_type,format,age_rating,quantity,shelf,condition,acquisition_date,cover_image_url",
-  '9781646516544,"Blue Lock, Vol. 1",Muneyuki Kaneshiro,,,Yusuke Nomura,Blue Lock,1,Kodansha Comics,2022-06-21,,Sports,"Competition,Football",Shonen,"A high-stakes football competition.",Manga,Physical,Teen,1,Shelf A2,Good,2026-11-26,',
+  "isbn,title,author,original_title,romanized_title,alternative_titles,contributors,series_name,volume_number,publisher,publication_date,imprint,genre,tags,demographic,description,book_type,format,age_rating,quantity,shelf,condition,acquisition_date,cover_image_url",
+  '9781646516544,"Blue Lock, Vol. 1",Muneyuki Kaneshiro,,,,Yusuke Nomura,Blue Lock,1,Kodansha Comics,2022-06-21,,Sports,"Competition,Football",Shonen,"A high-stakes football competition.",Manga,Physical,Teen,1,Shelf A2,Good,2026-11-26,',
 ].join("\r\n");
 
 export function fillRepeatedBooks(rows: BulkBookRow[]) {
@@ -182,7 +185,7 @@ export function fillRepeatedBooks(rows: BulkBookRow[]) {
       ...row,
       title: first.title, author: first.author, genre: first.genre,
       book_type: first.book_type, age_rating: first.age_rating,
-      original_title: first.original_title, romanized_title: first.romanized_title,
+      original_title: first.original_title, romanized_title: first.romanized_title, alternative_titles: first.alternative_titles,
       contributors: first.contributors, series_name: first.series_name,
       volume_number: first.volume_number, publisher: first.publisher,
       publication_date: first.publication_date, imprint: first.imprint,

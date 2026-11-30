@@ -8,6 +8,7 @@ export type BookMetadata = {
   title: string;
   originalTitle: string;
   romanizedTitle: string;
+  alternativeTitles?: string[];
   series: string;
   volume: string;
   collectedVolumeRange: string;
@@ -30,6 +31,7 @@ export type FormMetadata = {
   title: string;
   original_title: string;
   romanized_title: string;
+  alternative_titles?: string;
   author: string;
   contributors: string;
   series_name: string;
@@ -129,7 +131,7 @@ export function parseEditionTitle(title: string) {
   // ISBN providers often put the volume before an edition subtitle.
   const numberedSubtitle = normalized.match(/^(.*?)[,\s-]+(\d+(?:\.\d+)?)\s*:\s*\S/);
   if (numberedSubtitle && Number(numberedSubtitle[2]) < 1900)
-    return { series: numberedSubtitle[1].trim(), volume: numberedSubtitle[2], collectedVolumeRange: range };
+    return { series: cleanSeriesName(numberedSubtitle[1]), volume: numberedSubtitle[2], collectedVolumeRange: range };
   const explicit = normalized.match(/^(.*?)(?:[,.\s:-]+(?:vol(?:ume)?\.?|book)\s*#?\s*)(\d+(?:\.\d+)?)\b/i);
   if (explicit) return { series: cleanSeriesName(explicit[1].replace(/[(:\s-]+$/, "").trim()), volume: explicit[2], collectedVolumeRange: range };
   const japanese = normalized.match(/^(.*?)\s*第?(\d+)巻$/u);
@@ -351,6 +353,7 @@ export function aniListAdapter(info: RecordValue, base: BookMetadata): BookMetad
   const edges = Array.isArray(staff.edges) ? staff.edges as RecordValue[] : [];
   result.originalTitle = String(title.native ?? "");
   result.romanizedTitle = String(title.romaji ?? "");
+  result.alternativeTitles = strings(info.synonyms);
   result.series = String(title.english ?? "");
   result.genres = normalizeGenreLabels(strings(info.genres));
   result.themes = cleanLabels(tags.filter(tag => Number(tag.rank ?? 0) >= 60 && !tag.isMediaSpoiler && tag !== demographicTag)
@@ -376,6 +379,7 @@ export function jikanAdapter(info: RecordValue, base: BookMetadata): BookMetadat
   const authors = Array.isArray(info.authors) ? info.authors as RecordValue[] : [];
   result.originalTitle = String(info.title_japanese ?? "");
   result.romanizedTitle = String(info.title ?? "");
+  result.alternativeTitles = (Array.isArray(info.titles) ? info.titles as RecordValue[] : []).filter(title => title.type === "Synonym").map(title => String(title.title ?? ""));
   result.series = String(info.title_english ?? "");
   const primaryCreators = authors.filter(author => /\b(?:story|author|original|creator|mangaka)\b/i.test(String(author.type ?? "")));
   const eligibleCreators = primaryCreators.length ? primaryCreators : authors.filter(author =>
@@ -415,6 +419,7 @@ export function mergeMetadata(primary: BookMetadata, ...fallbacks: BookMetadata[
     for (const key of scalarKeys) if (!result[key] && fallback[key]) (result[key] as string) = fallback[key] as string;
     if (!result.authors.length) result.authors = cleanLabels(fallback.authors);
     result.contributors = cleanLabels([...result.contributors, ...fallback.contributors]);
+    if (fallback.alternativeTitles?.length) result.alternativeTitles = [...(result.alternativeTitles ?? []), ...fallback.alternativeTitles];
     result.genres = normalizeGenreLabels([...result.genres, ...fallback.genres]);
     result.themes = cleanLabels([...result.themes, ...fallback.themes]);
     result.coverUrls = cleanUrls([...result.coverUrls, ...fallback.coverUrls]);
@@ -445,6 +450,7 @@ export function mergeMangaEnrichment(primary: BookMetadata, ...matches: BookMeta
     }
     result.originalTitle ||= match.originalTitle;
     result.romanizedTitle ||= match.romanizedTitle;
+    if (match.alternativeTitles?.length) result.alternativeTitles = [...(result.alternativeTitles ?? []), ...match.alternativeTitles];
     result.series ||= match.series;
 
     result.demographic ||= match.demographic;
@@ -491,6 +497,36 @@ export function mangaSearchTitle(metadata: BookMetadata) {
   return metadata.series || parseEditionTitle(metadata.title).series || metadata.title;
 }
 
+export function normalizeContributorCredits(values: string[]) {
+  const seen = new Set<string>();
+  const roles: Record<string, string> = {
+    art: "Illustrator", artist: "Illustrator", illustration: "Illustrator", illustrator: "Illustrator",
+    translation: "Translator", translator: "Translator",
+    editing: "Editor", editor: "Editor", lettering: "Letterer", letterer: "Letterer",
+  };
+  return values.map(raw => {
+    const credit = raw.trim().replace(/\s+/g, " ");
+    const parts = credit.match(/^(.+?)\s*\(([^()]*)\)$/);
+    if (!parts) return credit;
+    return parts[1] + " (" + (roles[parts[2].toLowerCase()] ?? parts[2]) + ")";
+  }).filter(credit => {
+    const key = credit.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+    if (!credit || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 24);
+}
+
+export function normalizeAlternativeTitles(values: string[], excluded: string[] = []) {
+  const seen = new Set(excluded.map(value => value.normalize("NFKC").toLowerCase()));
+  return values.map(value => cleanHtml(value).normalize("NFKC")).filter(value => {
+    const key = value.toLowerCase();
+    if (!value || value.length > 160 || /[;\r\n]|https?:/i.test(value) || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 24);
+}
+
 export function toFormMetadata(metadata: BookMetadata): FormMetadata {
   const stripMaterial = (value: string) => value.replace(/\s*\(\s*(?:light novel|manga)\s*\)/gi, "").trim();
   const title = /Manga|Light Novel/.test(metadata.bookType) ? stripMaterial(metadata.title) : metadata.title;
@@ -499,8 +535,9 @@ export function toFormMetadata(metadata: BookMetadata): FormMetadata {
     title: standardCatalogTitle(title, series, metadata.volume, metadata.bookType),
     original_title: metadata.originalTitle,
     romanized_title: metadata.romanizedTitle,
+    alternative_titles: normalizeAlternativeTitles(metadata.alternativeTitles ?? [], [title, series, metadata.originalTitle, metadata.romanizedTitle]).join("; "),
     author: metadata.authors[0] ?? "",
-    contributors: cleanLabels([...metadata.contributors, ...metadata.authors.slice(1)]).join(", "),
+    contributors: normalizeContributorCredits([...metadata.contributors, ...metadata.authors.slice(1)]).join(", "),
     series_name: series,
     volume_number: metadata.volume,
     isbn: metadata.isbn13,
@@ -523,6 +560,7 @@ export function fromFormMetadata(metadata: Partial<FormMetadata>): BookMetadata 
   result.title = metadata.title ?? "";
   result.originalTitle = metadata.original_title ?? "";
   result.romanizedTitle = metadata.romanized_title ?? "";
+  result.alternativeTitles = normalizeAlternativeTitles((metadata.alternative_titles ?? "").split(/[;\n]+/));
   result.authors = (metadata.author ?? "").split(",").map((value) => value.trim()).filter(Boolean);
   result.contributors = (metadata.contributors ?? "").split(",").map((value) => value.trim()).filter(Boolean);
   result.series = metadata.series_name ?? "";

@@ -474,7 +474,7 @@ export async function POST(request: NextRequest) {
 
     const existingQuery = replacementSchema
       ? await replacementClient.from("books")
-          .select("book_id,title,original_title,romanized_title,series_name,volume_number,contributors,demographic,themes,isbn,publisher,publication_date,imprint,book_type,age_rating,book_description,coverimage_url,book_genre,archived_at,authors(author_firstname,author_lastname)")
+          .select("book_id,title,original_title,romanized_title,alternative_titles,series_name,volume_number,contributors,demographic,themes,isbn,publisher,publication_date,imprint,book_type,age_rating,book_description,coverimage_url,book_genre,archived_at,authors(author_firstname,author_lastname)")
           .eq("isbn", canonicalIsbn).maybeSingle()
       : await client
           .from("books")
@@ -496,6 +496,7 @@ export async function POST(request: NextRequest) {
       const replacementAuthor = Array.isArray(authorRelation) ? authorRelation[0] : authorRelation;
       const storedForm = replacementSchema ? {
         ...toFormMetadata(emptyBookMetadata(canonicalIsbn)), ...existing,
+        alternative_titles: Array.isArray(existing.alternative_titles) ? existing.alternative_titles.join("; ") : "",
         author: replacementAuthor ? `${replacementAuthor.author_firstname ?? ""} ${replacementAuthor.author_lastname ?? ""}`.trim() : "",
         description: (existing as { book_description?: string }).book_description ?? "",
         volume_number: existing.volume_number == null ? "" : String(existing.volume_number),
@@ -688,12 +689,9 @@ export async function POST(request: NextRequest) {
       series: [...new Set([metadata.series_name, ...found.map(result => result.metadata!.series), ...mangaEnrichments.map(result => result.metadata!.series)].filter(value => value && !hasJapaneseCharacters(value)))],
     };
     metadata.genres = normalizeGenreLabels(metadata.genres).join(", ");
-    const genreSources = [...found, ...mangaEnrichments].map(result => normalizeGenreLabels(result.metadata?.genres ?? []).join(", ")).filter(Boolean);
-    const genresDisagree = new Set(genreSources.map(value => value.toLocaleLowerCase())).size > 1;
-    const classificationNeedsReview = !existingBookId && genreSources.length < 2;
-    const needsAiCleanup = !metadata.title || isMetadataIdentifier(metadata.title) || !metadata.author || hasJapaneseCharacters(metadata.author) || /\b(?:translator|editor|letterer|typesetter)\b/i.test(metadata.author) || !metadata.series_name || isMetadataIdentifier(metadata.series_name) || Boolean(metadata.series_name && !metadata.volume_number) || !metadata.genres || genresDisagree || classificationNeedsReview || metadata.book_type === "Other" || !metadata.description || synopsisNeedsEnglish(metadata.description) || !metadata.age_rating;
-    const needsIdentityChoice = verifiedChoices.titles.length > 1 || verifiedChoices.authors.length > 1 || verifiedChoices.series.length > 1;
-    if (needsAiCleanup || needsIdentityChoice || body.forceAi === true) {
+    const hasPremise = metadata.description.trim().length > 30;
+    const needsAiCleanup = hasPremise && (!metadata.genres || !metadata.themes || synopsisNeedsEnglish(metadata.description));
+    if (body.useAi !== false && (needsAiCleanup || body.forceAi === true)) {
       try {
         let enrichment = await openRouter(metadata, verifiedChoices, body.forceAi === true);
         if (!enrichment && process.env.CATALOG_GEMINI_FALLBACK === "1") enrichment = await gemini(metadata);

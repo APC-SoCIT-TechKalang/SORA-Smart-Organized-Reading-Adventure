@@ -14,6 +14,7 @@ export interface Volume {
   publisher?: string | null;
   originalTitle?: string | null;
   romanizedTitle?: string | null;
+  alternativeTitles?: string[];
   id: string;
   title: string;
   author: string;

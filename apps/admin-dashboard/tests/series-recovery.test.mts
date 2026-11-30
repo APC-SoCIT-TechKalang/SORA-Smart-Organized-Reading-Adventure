@@ -1,6 +1,6 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {recoverSeriesMetadata} from '../app/api/catalog/lookup/series-recovery.ts';
-import {publisherAdapter,yenPressAdapter} from '../app/api/catalog/lookup/publisher-provider.ts';
+import {publisherAdapter,yenPressAdapter,parseYenEditionIndex} from '../app/api/catalog/lookup/publisher-provider.ts';
 import {emptyBookMetadata,toFormMetadata} from '../app/api/catalog/lookup/metadata.ts';
 import {applyAiSuggestions,parseEnrichment} from '../app/api/catalog/lookup/ai-enrichment.ts';
 const form=()=>({...toFormMetadata(emptyBookMetadata('9781642751376')),series_name:'Future Series',book_type:'Light Novel',title:'Future Series, Vol. 1',volume_number:'1',cover_image_url:'https://example.test/one.jpg'});
@@ -12,3 +12,14 @@ test('AI cannot replace ISBN, volume or cover, and unsupported synopsis stays em
 test('series credits never import foreign edition translators or assistants',async()=>{const {mergeMangaEnrichment}=await import('../app/api/catalog/lookup/metadata.ts');const edition=emptyBookMetadata('9781642751376');edition.bookType='Light Novel';edition.contributors=['An Artist (Illustrator)'];const source={...edition,contributors:['Another Spelling (Illustration)','A Translator (Translator (French))','An Assistant (Assistant)']};assert.deepEqual(mergeMangaEnrichment(edition,source).contributors,['An Artist (Illustrator)']);});
 
 test('Yen Press verifies ISBN and ignores unrelated navigation genre links',()=>{const page='<a href="/genres?genre=horror">Horror</a><h1>Future Series, Vol. 2 (light novel)</h1><span>ISBN</span><p>9781642751376</p><p>Author: <span>A Writer</span></p><section class="book-details"><a href="/genres?genre=fantasy">Fantasy</a></section>';const record=yenPressAdapter(page,'9781642751376');assert.equal(record?.bookType,'Light Novel');assert.deepEqual(record?.genres,['Fantasy']);assert.equal(yenPressAdapter(page,'9781642751390'),null);});
+
+test('publisher sitemap discovers canonical ISBN URLs without guessing a title',()=>{
+  const index = parseYenEditionIndex('<urlset><loc>https://yenpress.com/titles/9781975374198-an-edition</loc><loc>https://example.com/titles/9781975374181-other</loc></urlset>');
+  assert.equal(index.get('9781975374198'),'https://yenpress.com/titles/9781975374198-an-edition');
+  assert.equal(index.has('9781975374181'),false);
+});
+test('Yen Press reads format from the panel for the requested ISBN',()=>{
+  const page = '<h1>Example, Vol. 1 (manga)</h1><section class="book-details"><!-- Digital --><span>ISBN</span><p>9781975374198</p><!-- Main --><span>ISBN</span><p>9781975374181</p></section>';
+  assert.equal(yenPressAdapter(page,'9781975374198')?.format,'Digital');
+  assert.equal(yenPressAdapter(page,'9781975374181')?.format,'Physical');
+});

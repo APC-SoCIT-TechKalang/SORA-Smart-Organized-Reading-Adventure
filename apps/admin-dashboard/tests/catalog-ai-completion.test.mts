@@ -16,6 +16,7 @@ test('an exact ISBN subtitle and a Luna creator suggestion reach the registratio
   const form = metadata.toFormMetadata(edition);
   assert.equal(form.title, 'Haikyu!!, Vol. 3');
   assert.equal(form.author, '');
+  form.genres = 'Sports';
 
   const rawLuna = {
     display_title: 'Haikyu!!, Vol. 3', display_author: 'Haruichi Furudate',
@@ -37,14 +38,14 @@ test('an exact ISBN subtitle and a Luna creator suggestion reach the registratio
       return new Response(JSON.stringify({ choices: [{ message: { tool_calls: [{ function: { arguments: JSON.stringify(rawLuna) } }] } }] }), { status: 200 });
     },
   });
-  const choices = { titles: ['Haikyu!! 3: Go, Team Karasuno!'], authors: [], series: [] };
+  const choices = { titles: ['Haikyu!! 3: Go, Team Karasuno!'], authors: ['Haruichi Furudate'], series: [] };
   const suggestion = await module.exports.openRouter(form, choices, true);
   assert.equal(sent.model, 'openai/gpt-6-luna');
   assert.ok(sent.tools[0].function.parameters.properties.display_volume);
   assert.ok(sent.tools[0].function.parameters.properties.book_type);
   assert.equal(suggestion?.display_author, 'Haruichi Furudate');
   const uncertain = { ...form };
-  module.exports.applyAiSuggestions(uncertain, { ...suggestion, confidence: 'low' }, choices);
+  module.exports.applyAiSuggestions(uncertain, { ...suggestion, confidence: 'low' }, { ...choices, authors: [] });
   assert.equal(uncertain.author, '');
   const changed: string[] = module.exports.applyAiSuggestions(form, suggestion, choices);
   assert.equal(form.author, 'Haruichi Furudate');

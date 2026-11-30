@@ -8,9 +8,23 @@ export function genreNeedsReview(input: string): boolean {
   return input.split(/[,;|/]+/).some(raw => {
     const value = raw.trim();
     return Boolean(value && (identifier.test(value) || sourceNoise.test(value) || /[\u3040-\u30ff\u3400-\u9fff]/u.test(value)
-      || /https?:|[_{}\[\]]|\d{5,}/i.test(value)));
+      || /https?:|[_{}[\]]|\d{5,}/i.test(value)));
   });
 }
+
+const genreAliases: Record<string, string[]> = {
+  'action and adventure': ['Action', 'Adventure'],
+  'crime and mystery': ['Crime', 'Mystery'],
+  'sci fi': ['Science Fiction'],
+  'science fiction': ['Science Fiction'],
+  'slice of life': ['Slice of Life'],
+  'historical fiction': ['Historical'],
+  'sport': ['Sports'],
+  'sports': ['Sports'],
+  'humor': ['Comedy'],
+  'humour': ['Comedy'],
+};
+const merchandising = /^(?:anime tie.in|media tie.in|movie tie.in|adaptations?|award winners?|paperback|digital)$/i;
 
 export function normalizeGenreLabels(input: string | string[], limit = 10, excluded: string[] = []): string[] {
   const values = Array.isArray(input) ? input : [input];
@@ -21,15 +35,20 @@ export function normalizeGenreLabels(input: string | string[], limit = 10, exclu
     const value = raw.normalize('NFKC').replace(/\s+/g, ' ').trim();
     if (!value || value.length > 60 || identifier.test(value) || sourceNoise.test(value)
       || materialOrAudience.test(value) || /[\u3040-\u30ff\u3400-\u9fff]/u.test(value)
-      || /https?:|[_{}\[\]]|\d{5,}|\s--\s/i.test(value)) continue;
+      || /https?:|[_{}[\]]|\d{5,}|\s--\s/i.test(value)) continue;
     const words = value.toLocaleLowerCase('en').split(' ').map((word, index) =>
       index > 0 && /^(?:of|and|the|in|a|an|to|for|with)$/.test(word) ? word
         : word.replace(/(^|[-/])([a-z])/g, (_, prefix: string, letter: string) => prefix + letter.toUpperCase()));
     const label = words.join(' ');
     const key = label.toLocaleLowerCase('en');
-    if (seen.has(key) || excludedKeys.has(key)) continue;
-    seen.add(key);
-    result.push(label);
+    if (merchandising.test(key) || excludedKeys.has(key)) continue;
+    for (const canonical of genreAliases[key.replace(/-/g, ' ')] ?? [label]) {
+      const canonicalKey = canonical.toLowerCase();
+      if (seen.has(canonicalKey) || excludedKeys.has(canonicalKey)) continue;
+      seen.add(canonicalKey);
+      result.push(canonical);
+      if (result.length >= limit) break;
+    }
     if (result.length >= limit) break;
   }
   return result;
