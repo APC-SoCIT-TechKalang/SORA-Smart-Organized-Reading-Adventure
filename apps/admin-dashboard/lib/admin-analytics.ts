@@ -1,9 +1,12 @@
 import { normalizeGenreLabels } from "../../../shared/catalog-genres.ts";
 import { standardCatalogTitle } from "./catalog-title.ts";
+import type { ConversationPlan } from "./analytics-conversation.ts";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 const ZONE = "Asia/Manila";
-const dayKey = (date: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(date);
+const dayFormatter = new Intl.DateTimeFormat("en-CA", { timeZone: ZONE, year: "numeric", month: "2-digit", day: "2-digit" });
+const hourFormatter = new Intl.DateTimeFormat("en-US", { timeZone: ZONE, hour: "2-digit", hourCycle: "h23" });
+const dayKey = (date: Date) => dayFormatter.format(date);
 const dayStart = (day: string) => new Date(`${day}T00:00:00+08:00`);
 const addDays = (day: string, count: number) => { const date = dayStart(day); date.setUTCDate(date.getUTCDate() + count); return dayKey(date); };
 const monthStart = (day: string) => `${day.slice(0, 7)}-01`;
@@ -37,7 +40,7 @@ export function resolvePeriod(question: string, history: { role: string; content
 type Session = { session_id: number; user_id: string | null; copy_id: number | null; borrow_date: string; return_date: string | null; session_status: string };
 type Book = { book_id: number; title: string; series_name: string | null; book_type: string | null; book_genre: string | null; volume_number: number | null; archived_at: string | null; coverimage_url: string | null; authors: { author_firstname: string; author_lastname: string } | null };
 type Copy = { copy_id: number; book_id: number; copy_status: string };
-type Enrollment = { quest_status: string };
+type Enrollment = { user_id?: string; quest_status: string; quests?: { quest_name: string } | null };
 type Redemption = { redemption_status: string; reward_id: number; rewards: { reward_name: string } | null };
 
 async function allRows<T>(client: SupabaseClient, table: string, select: string, key: string, filters: (query: any) => any = query => query, max = 10000): Promise<T[]> {
@@ -53,21 +56,26 @@ async function allRows<T>(client: SupabaseClient, table: string, select: string,
   return result;
 }
 
-export async function loadAnalytics(client: SupabaseClient, period: Period) {
+export async function loadAnalytics(client: SupabaseClient, period: Period, plan?: ConversationPlan) {
   const start = dayStart(period.start).toISOString(), end = dayStart(period.end).toISOString();
+  const scoped = Boolean(plan?.formats.length || plan?.excludeFormats.length || plan?.genres.length || plan?.excludeGenres.length);
+  const needsCatalog = !plan || scoped || ["overview", "most", "least", "unread", "genres", "inventory", "acquisition"].includes(plan.metric);
+  const needsSessions = !plan || !["inventory", "quests", "quest_completions", "rewards", "reward_pickups"].includes(plan.metric);
+  const needsQuests = !plan || ["overview", "quests", "quest_completions"].includes(plan.metric);
+  const needsRewards = !plan || ["overview", "rewards", "reward_pickups"].includes(plan.metric);
   const results = await Promise.allSettled([
-    allRows<Session>(client, "sessions", "session_id,user_id,copy_id,borrow_date,return_date,session_status", "session_id", query => query.gte("borrow_date", start).lt("borrow_date", end), 20000),
-    allRows<Book>(client, "books", "book_id,title,series_name,book_type,book_genre,volume_number,archived_at,coverimage_url,authors(author_firstname,author_lastname)", "book_id", undefined, 10000),
-    allRows<Copy>(client, "book_copies", "copy_id,book_id,copy_status", "copy_id", undefined, 50000),
-    allRows<Enrollment>(client, "user_quests", "quest_status", "user_quest_id", undefined, 20000),
-    allRows<Redemption>(client, "redemptions", "redemption_status,reward_id,rewards(reward_name)", "redemption_id", undefined, 20000),
-    client.schema("sora_v2").from("sessions").select("session_id", { count: "exact", head: true }).neq("session_status", "CLOSED"),
+    !needsSessions ? Promise.resolve([] as Session[]) : allRows<Session>(client, "sessions", "session_id,user_id,copy_id,borrow_date,return_date,session_status", "session_id", query => query.gte("borrow_date", start).lt("borrow_date", end), 20000),
+    !needsCatalog ? Promise.resolve([] as Book[]) : allRows<Book>(client, "books", "book_id,title,series_name,book_type,book_genre,volume_number,archived_at,coverimage_url,authors(author_firstname,author_lastname)", "book_id", undefined, 10000),
+    !needsCatalog ? Promise.resolve([] as Copy[]) : allRows<Copy>(client, "book_copies", "copy_id,book_id,copy_status", "copy_id", undefined, 50000),
+    !needsQuests ? Promise.resolve([] as Enrollment[]) : allRows<Enrollment>(client, "user_quests", "user_id,quest_status,quests(quest_name)", "user_quest_id", query => query.gte(plan?.metric === "quest_completions" ? "completed_at" : "assigned_at", start).lt(plan?.metric === "quest_completions" ? "completed_at" : "assigned_at", end), 20000),
+    !needsRewards ? Promise.resolve([] as Redemption[]) : allRows<Redemption>(client, "redemptions", "redemption_status,reward_id,rewards(reward_name)", "redemption_id", query => query.gte(plan?.metric === "reward_pickups" ? "fulfilled_at" : "redeemed_at", start).lt(plan?.metric === "reward_pickups" ? "fulfilled_at" : "redeemed_at", end), 20000),
+    plan && plan.metric !== "overview" ? Promise.resolve({ count: null, error: null }) : client.schema("sora_v2").from("sessions").select("session_id", { count: "exact", head: true }).neq("session_status", "CLOSED"),
   ]);
   const labels = ["sessions", "books", "copies", "quests", "rewards", "active sessions"];
   const unavailable = results.flatMap((result, index) => result.status === "rejected" ? [labels[index]] : []);
-  if (results[5].status === "fulfilled" && (results[5].value.error || results[5].value.count === null)) unavailable.push("active sessions");
+  if ((!plan || plan.metric === "overview") && results[5].status === "fulfilled" && (results[5].value.error || results[5].value.count === null)) unavailable.push("active sessions");
   if (unavailable.length === results.length) throw new Error("All analytics sources are unavailable");
-  const sessions = results[0].status === "fulfilled" ? results[0].value as Session[] : [];
+  let sessions = results[0].status === "fulfilled" ? results[0].value as Session[] : [];
   const books = results[1].status === "fulfilled" ? results[1].value as Book[] : [];
   const copies = results[2].status === "fulfilled" ? results[2].value as Copy[] : [];
   const enrollments = results[3].status === "fulfilled" ? results[3].value as Enrollment[] : [];
@@ -75,37 +83,49 @@ export async function loadAnalytics(client: SupabaseClient, period: Period) {
   const activeCount = results[5].status === "fulfilled" && !results[5].value.error ? results[5].value.count : null;
   const bookById = new Map(books.map(book => [book.book_id, book]));
   const copyById = new Map(copies.map(copy => [copy.copy_id, copy]));
+  const eligible = (book: Book) => {
+    if (book.archived_at) return false;
+    const format = book.book_type === "Adult Manga" ? "Manga" : book.book_type;
+    const genres = normalizeGenreLabels(book.book_genre ?? "").map(v => v.toLowerCase());
+    return (!plan?.formats.length || plan.formats.includes(format ?? "")) && !plan?.excludeFormats.includes(format ?? "")
+      && (!plan?.genres.length || (plan.metric === "genres" ? plan.genres.some(v => genres.includes(v.toLowerCase())) : plan.genres.every(v => genres.includes(v.toLowerCase())))) && !plan?.excludeGenres.some(v => genres.includes(v.toLowerCase()));
+  };
+  const filtered = Boolean(plan && (plan.formats.length || plan.excludeFormats.length || plan.genres.length || plan.excludeGenres.length));
+  if (filtered) sessions = sessions.filter(session => { const book = bookById.get(copyById.get(session.copy_id ?? -1)?.book_id ?? -1); return book && eligible(book); });
+  if (filtered && (unavailable.includes("books") || unavailable.includes("copies"))) unavailable.push("sessions");
   const copiesPerBook = new Map<number, number>();
-  for (const copy of copies) copiesPerBook.set(copy.book_id, (copiesPerBook.get(copy.book_id) ?? 0) + 1);
+  for (const copy of copies) if (copy.copy_status !== "Withdrawn") copiesPerBook.set(copy.book_id, (copiesPerBook.get(copy.book_id) ?? 0) + 1);
   const counts = new Map<number, number>(), genres = new Map<string, number>(), days = new Map<string, number>(), hours = new Map<number, number>();
   let completed = 0, minutes = 0;
   const unique = new Set<string>();
   for (const session of sessions) {
     if (session.user_id) unique.add(session.user_id);
     const book = bookById.get(copyById.get(session.copy_id ?? -1)?.book_id ?? -1);
-    if (book && !book.archived_at) {
+    if (book && eligible(book)) {
       counts.set(book.book_id, (counts.get(book.book_id) ?? 0) + 1);
       for (const genre of normalizeGenreLabels(book.book_genre ?? "")) genres.set(genre, (genres.get(genre) ?? 0) + 1);
     }
     const day = dayKey(new Date(session.borrow_date)); days.set(day, (days.get(day) ?? 0) + 1);
-    const hour = Number(new Intl.DateTimeFormat("en-US", { timeZone: ZONE, hour: "2-digit", hourCycle: "h23" }).format(new Date(session.borrow_date)));
+    const hour = Number(hourFormatter.format(new Date(session.borrow_date)));
     hours.set(hour, (hours.get(hour) ?? 0) + 1);
     if (session.return_date) { completed++; minutes += Math.max(0, Math.floor((new Date(session.return_date).getTime() - new Date(session.borrow_date).getTime()) / 60000)); }
   }
-  const ranked = books.filter(book => !book.archived_at).map(book => ({ id: book.book_id, author: book.authors ? `${book.authors.author_firstname} ${book.authors.author_lastname}`.trim() : "Unknown creator", volume: book.volume_number, cover: book.coverimage_url, title: standardCatalogTitle(book.title, book.series_name ?? "", String(book.volume_number ?? ""), book.book_type ?? ""), series: book.series_name, format: book.book_type, sessions: counts.get(book.book_id) ?? 0, copies: copiesPerBook.get(book.book_id) ?? 0 })).sort((a, b) => b.sessions - a.sessions || a.title.localeCompare(b.title));
+  const ranked = books.filter(eligible).map(book => ({ id: book.book_id, author: book.authors ? `${book.authors.author_firstname} ${book.authors.author_lastname}`.trim() : "Unknown creator", volume: book.volume_number, cover: book.coverimage_url, title: standardCatalogTitle(book.title, book.series_name ?? "", String(book.volume_number ?? ""), book.book_type ?? ""), series: book.series_name, format: book.book_type, sessions: counts.get(book.book_id) ?? 0, copies: copiesPerBook.get(book.book_id) ?? 0 })).sort((a, b) => b.sessions - a.sessions || a.title.localeCompare(b.title) || a.id - b.id);
+  const questCounts = new Map<string, number>();
+  for (const enrollment of enrollments) { const name = enrollment.quests?.quest_name; if (name) questCounts.set(name, (questCounts.get(name) ?? 0) + 1); }
   const rewardCounts = new Map<string, number>();
-  for (const redemption of redemptions) if (redemption.redemption_status !== "CANCELLED") { const name = redemption.rewards?.reward_name ?? `Reward ${redemption.reward_id}`; rewardCounts.set(name, (rewardCounts.get(name) ?? 0) + 1); }
+  for (const redemption of redemptions) if (redemption.redemption_status !== "CANCELLED" && (plan?.metric !== "reward_pickups" || redemption.redemption_status === "FULFILLED")) { const name = redemption.rewards?.reward_name ?? `Reward ${redemption.reward_id}`; rewardCounts.set(name, (rewardCounts.get(name) ?? 0) + 1); }
   return {
     period: { ...period, timezone: ZONE }, refreshedAt: new Date().toISOString(), unavailable,
-    definitions: `Active title rankings and genre activity include eligible active catalog books within the selected reporting period. Historical totals remain scoped to the selected period. A reading session is a session started in this period. Minutes use completed sessions' borrow/return timestamps. Genre counts may include a session in multiple genres. Quest and reward counts are all-time because dated completion data is unavailable in this snapshot. Popularity means recorded sessions, not reader preference or circulation demand.`,
+    definitions: `Inventory titles means registered volume/edition records, not unique series. Copies exclude withdrawn stock. Inventory is a current snapshot, not historical stock. Active title rankings and genre activity include eligible active catalog books within the selected reporting period. Historical totals remain scoped to the selected period. A reading session is a session started in this period. Minutes use completed sessions' borrow/return timestamps. Genre counts may include a session in multiple genres. ${plan?.metric === "quest_completions" ? "Quest completion mode uses completed_at and unique completing readers." : "Quest cohort mode uses assigned_at."} Quests normally count enrollments assigned in the period and their current completion status, not completions occurring in the period. ${plan?.metric === "reward_pickups" ? "Reward pickup mode uses fulfilled_at and FULFILLED status." : "Reward request mode uses redeemed_at."} Rewards normally count non-cancelled redemption requests placed in the period, not pickup dates. Format and genre filters apply to catalog and reading activity, not quests or rewards. Popularity means recorded sessions, not reader preference or circulation demand.`,
     sessions: unavailable.includes("sessions") ? null : sessions.length, completedSessions: unavailable.includes("sessions") ? null : completed, readingMinutes: unavailable.includes("sessions") ? null : minutes, averageReadingMinutes: unavailable.includes("sessions") || !completed ? null : Math.round(minutes / completed),
     uniqueReaders: unavailable.includes("sessions") ? null : unique.size, activeSessionsNow: activeCount,
-    mostUsed: ranked.filter(item => item.sessions > 0), leastUsed: [...ranked].sort((a, b) => a.sessions - b.sessions || a.title.localeCompare(b.title)),
-    genres: [...genres].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([genre, sessions]) => ({ genre, sessions })),
-    dailySessions: [...days].sort((a, b) => a[0].localeCompare(b[0])).map(([day, sessions]) => ({ day, sessions })),
-    busiestHours: [...hours].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([hour, sessions]) => ({ hourPHT: hour, sessions })),
-    inventory: { titles: unavailable.includes("books") ? null : books.filter(book => !book.archived_at).length, copies: unavailable.includes("copies") || unavailable.includes("books") ? null : copies.filter(copy => bookById.has(copy.book_id) && !bookById.get(copy.book_id)?.archived_at).length, onShelf: unavailable.includes("copies") ? null : copies.filter(copy => copy.copy_status === "In-Shelf" && !bookById.get(copy.book_id)?.archived_at).length },
-    quests: { enrollments: unavailable.includes("quests") ? null : enrollments.length, completed: unavailable.includes("quests") ? null : enrollments.filter(item => item.quest_status === "COMPLETED").length },
-    rewards: [...rewardCounts].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name, redemptions]) => ({ name, redemptions })),
+    mostUsed: ranked.filter(item => item.sessions > 0), leastUsed: [...ranked].sort((a, b) => a.sessions - b.sessions || a.title.localeCompare(b.title) || a.id - b.id),
+    genres: [...genres].filter(([genre]) => !plan?.genres.length || plan.genres.some(value => value.toLowerCase() === genre.toLowerCase())).sort((a, b) => b[1] - a[1]).slice(0, plan?.limit ?? 12).map(([genre, sessions]) => ({ genre, sessions })),
+    dailySessions: unavailable.includes("sessions") ? [] : Array.from({ length: Math.min(366, Math.max(0, Math.round((dayStart(period.end).getTime() - dayStart(period.start).getTime()) / 86400000))) }, (_, index) => { const day = addDays(period.start, index); return { day, sessions: days.get(day) ?? 0 }; }),
+    busiestHours: [...hours].sort((a, b) => b[1] - a[1] || a[0] - b[0]).slice(0, plan?.limit ?? 5).map(([hour, sessions]) => ({ hourPHT: hour, sessions })),
+    inventory: { titles: unavailable.includes("books") ? null : books.filter(eligible).length, copies: unavailable.includes("copies") || unavailable.includes("books") ? null : copies.filter(copy => copy.copy_status !== "Withdrawn" && bookById.has(copy.book_id) && eligible(bookById.get(copy.book_id)!)).length, onShelf: unavailable.includes("copies") || unavailable.includes("books") ? null : copies.filter(copy => copy.copy_status === "In-Shelf" && bookById.has(copy.book_id) && eligible(bookById.get(copy.book_id)!)).length },
+    quests: { ranking: unavailable.includes("quests") ? null : [...questCounts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, plan?.limit ?? 5).map(([name, enrollments]) => ({ name, enrollments })), uniqueCompleters: unavailable.includes("quests") ? null : new Set(enrollments.filter(item => item.quest_status === "COMPLETED" && item.user_id).map(item => item.user_id)).size, enrollments: unavailable.includes("quests") ? null : enrollments.length, completed: unavailable.includes("quests") ? null : enrollments.filter(item => item.quest_status === "COMPLETED").length },
+    rewards: [...rewardCounts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, plan?.limit ?? 8).map(([name, redemptions]) => ({ name, redemptions })),
   };
 }
