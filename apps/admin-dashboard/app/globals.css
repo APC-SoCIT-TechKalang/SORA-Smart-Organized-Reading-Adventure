@@ -117,26 +117,10 @@ button { font: inherit; }
 @media (prefers-reduced-motion: reduce) { .lock-screen::before, .lock-glow, .lock-orbit, .page-particles span, .lock-shake { animation: none; } }
 .rfid-pulse { animation: rfid-pulse 2.6s ease-in-out infinite; }
 @keyframes rfid-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(168,61,18,.05); transform: scale(1); } 50% { box-shadow: 0 0 0 18px rgba(168,61,18,.06); transform: scale(1.025); } }
-.analytics-panel { animation: insights-in .24s ease-out; }
-.bon-suggestions { scrollbar-width: none; }
-.bon-suggestions::-webkit-scrollbar { display: none; }
-.bon-suggestions button:focus-visible { outline: 2px solid #a83d12; outline-offset: -2px; }
-@media (max-width: 640px) {
-  .assistive-wrap .analytics-panel.assistive-panel {
-    position: fixed; inset: var(--bon-top, 0px) 0 auto 0;
-    width: 100vw; height: var(--bon-vh, 100dvh); max-height: none;
-    border-radius: 0; transform: none; margin: 0;
-    padding-bottom: env(safe-area-inset-bottom);
-  }
-  .analytics-panel textarea { font-size: 16px; }
-  .analytics-panel button { min-height: 40px; }
-}
 .insights-avatar { position: relative; overflow: hidden; box-shadow: 0 7px 18px rgba(245,200,34,.22); }
 .insights-avatar img { position: absolute; bottom: -2px; height: 76px; width: 55px; max-width: none; object-fit: contain; object-position: top; }
 .insights-message-avatar { overflow: hidden; }
 .insights-message-avatar img { height: 48px; width: 34px; max-width: none; object-fit: contain; object-position: top; }
-.analytics-panel header { min-height: 82px; }
-.analytics-panel form { box-shadow: 0 -8px 22px rgba(57,36,20,.04); }
 .mascot-chat-button { border: 0; background: transparent; cursor: pointer; filter: drop-shadow(0 15px 16px rgba(57,36,20,.22)); }
 .mascot-chat-figure { position: relative; height: 125px; width: 100px; transform: translate(var(--mascot-x, 0px), var(--mascot-y, 0px)); transform-origin: bottom center; animation: mascot-idle 3.6s ease-in-out infinite; }
 .mascot-chat-image { position: absolute; inset: 0; height: 125px; width: 100px; object-fit: contain; object-position: bottom; transition: filter .2s ease; animation: mascot-blink 4.2s ease-in-out infinite; transform-origin: center 78%; }
@@ -176,7 +160,8 @@ button { font: inherit; }
 .admin-topbar { box-shadow: 0 4px 18px rgba(84,56,34,.06); }
 
 /* AssistiveTouch-style floating chat button */
-.assistive-wrap { display: flex; flex-direction: column; align-items: flex-end; gap: 12px; touch-action: none; }
+.assistive-wrap { display: flex; align-items: flex-end; }
+.assistive-wrap[hidden] { display: none; }
 .assistive-button { position: relative; display: grid; place-items: center; height: 62px; width: 62px; border-radius: 999px; border: 2px solid rgba(196,128,12,.55); padding: 0; cursor: grab; background: linear-gradient(145deg, rgba(254,254,253,.95), rgba(243,215,147,.65)); backdrop-filter: blur(10px); box-shadow: 0 10px 30px rgba(57,36,20,.28), inset 0 1px 2px rgba(254,254,253,.9); transition: transform .2s ease, box-shadow .25s ease, border-color .25s ease; -webkit-user-drag: none; }
 .assistive-button:active { cursor: grabbing; }
 .assistive-ring { position: absolute; inset: -6px; border-radius: 999px; border: 1.5px dashed rgba(149,52,16,.35); pointer-events: none; animation: assistive-pulse 2.6s ease-out infinite; }
@@ -185,18 +170,116 @@ button { font: inherit; }
 .is-dragging .assistive-button { transform: scale(1.08); border-color: rgba(249,210,25,.9); box-shadow: 0 18px 44px rgba(57,36,20,.35); cursor: grabbing; }
 .is-dragging .assistive-ring { border-color: rgba(249,210,25,.8); }
 @keyframes assistive-pulse { 0%, 100% { opacity: .9; transform: scale(1); } 50% { opacity: .4; transform: scale(1.06); } }
-.assistive-panel { position: absolute; bottom: 74px; right: 0; transform-origin: bottom right; animation: assistive-pop .28s cubic-bezier(.34,1.4,.64,1); }
-.assistive-panel-left { right: auto; left: 0; transform-origin: bottom left; }
-/* When the button sits in the top half of the screen, drop the panel below it instead */
-.assistive-wrap.panel-below .assistive-panel { bottom: auto; top: 74px; transform-origin: top right; }
-.assistive-wrap.panel-below .assistive-panel-left { transform-origin: top left; }
+
+.assistive-button { touch-action: none; }
 @media (max-width: 640px) {
   .assistive-button { height: 54px; width: 54px; }
   .assistive-avatar { height: 44px; width: 44px; }
-  .assistive-panel { width: calc(100vw - 1.5rem); }
 }
-@keyframes assistive-pop { from { opacity: 0; transform: translateY(10px) scale(.92); } to { opacity: 1; transform: translateY(0) scale(1); } }
-@media (prefers-reduced-motion: reduce) { .assistive-ring, .assistive-panel { animation: none; } }
+
+.bon-chat {
+  position: fixed;
+  z-index: 70;
+  right: 1.25rem;
+  bottom: 1.25rem;
+  width: min(30rem, calc(100% - 2.5rem));
+  height: min(41rem, calc(100vh - 2.5rem));
+  height: min(41rem, calc(100dvh - 2.5rem));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #dec7aa;
+  border-radius: 1.125rem;
+  background: #fbf5ea;
+  color: #59351e;
+  box-shadow: 0 18px 54px rgba(57, 36, 20, .23);
+  animation: bon-chat-in .18s ease-out;
+}
+.bon-chat-left { right: auto; left: 1.25rem; }
+.bon-chat-expanded {
+  width: min(46rem, calc(100% - 2.5rem));
+  height: min(54rem, calc(100vh - 2.5rem));
+  height: min(54rem, calc(100dvh - 2.5rem));
+}
+.bon-chat-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: .375rem;
+  padding: .625rem .75rem;
+  background: #59351e;
+  color: #fff9ef;
+}
+.bon-chat-header img { margin-inline-end: .25rem; }
+.bon-chat-header-action {
+  width: 2.75rem;
+  height: 2.75rem;
+  flex: none;
+  place-items: center;
+  border-radius: .625rem;
+}
+.bon-chat-header-action:not(.bon-chat-expand) { display: grid; }
+.bon-chat-expand { display: grid; }
+.bon-chat button { transition: background-color .15s ease, color .15s ease; }
+.bon-chat button:focus-visible { outline: 2px solid #a57538; outline-offset: -2px; }
+.bon-chat-header-action:hover { background: rgb(255 255 255 / 12%); }
+.bon-chat-header-action:disabled { opacity: .55; }
+.bon-chat-log {
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  padding: 1rem;
+  font-size: .9375rem;
+  overflow-wrap: anywhere;
+}
+.bon-chat-welcome {
+  max-width: 23rem;
+  margin-inline: auto;
+  padding-block: clamp(.75rem, 5dvh, 2.5rem) .5rem;
+  text-align: center;
+}
+.bon-chat-action { display: inline-flex; min-height: 2rem; align-items: center; gap: .375rem; }
+.bon-chat-composer { flex: none; border-top: 1px solid #eadcc9; background: #fffaf2; padding: .625rem .75rem; }
+.bon-chat-input {
+  min-width: 0;
+  min-height: 2.75rem;
+  max-height: min(7.5rem, 24vh);
+  max-height: min(7.5rem, 24dvh);
+  flex: 1;
+  resize: none;
+  padding: .625rem;
+  border-radius: .5rem;
+  font-size: 1rem;
+  line-height: 1.5;
+  outline: none;
+}
+@media (max-width: 640px) {
+  .bon-chat {
+    inset: var(--bon-offset, 0px) 0 auto;
+    width: 100%;
+    height: 100vh;
+    height: var(--bon-height, 100dvh);
+    border: 0;
+    border-radius: 0;
+    animation: none;
+  }
+  .bon-chat-header {
+    padding-top: max(.5rem, env(safe-area-inset-top));
+    padding-inline: max(.75rem, env(safe-area-inset-left)) max(.75rem, env(safe-area-inset-right));
+  }
+  .bon-chat-expand { display: none; }
+  .bon-chat-log { padding-inline: max(.875rem, env(safe-area-inset-left)) max(.875rem, env(safe-area-inset-right)); }
+  .bon-chat-composer {
+    padding-inline: max(.75rem, env(safe-area-inset-left)) max(.75rem, env(safe-area-inset-right));
+    padding-bottom: max(.625rem, env(safe-area-inset-bottom));
+  }
+  .bon-chat-input { max-height: min(6rem, calc(var(--bon-height, 100dvh) / 4)); }
+  .bon-chat-action, .bon-chat-log article button { min-height: 2.75rem; }
+}
+@keyframes bon-chat-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) {
+  .assistive-ring, .bon-chat { animation: none; }
+  .bon-chat button { transition: none; }
+}
 
 @keyframes terminal-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes terminal-panel-in { from { opacity: 0; transform: translateY(18px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }

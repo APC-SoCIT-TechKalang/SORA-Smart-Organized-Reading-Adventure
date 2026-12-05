@@ -14,6 +14,28 @@ export function AnalyticsMarkdown({ text }: { text: string }) {
   for (let i = 0; i < lines.length;) {
     const line = lines[i];
     if (!line.trim()) { i++; continue; }
+    if (line.includes("|") && /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[i + 1] ?? "")) {
+      const cells = (row: string) => row.trim().replace(/^\||\|$/g, "").split("|").map(cell => cell.trim());
+      const headers = cells(line);
+      const key = i;
+      const rows: string[][] = [];
+      i += 2;
+      while (lines[i]?.includes("|")) {
+        const row = cells(lines[i]);
+        if (row.length !== headers.length) break;
+        rows.push(row);
+        i++;
+      }
+      blocks.push(
+        <div key={key} className="max-w-full overflow-x-auto rounded-lg border border-[#eadfd3]" tabIndex={0} role="region" aria-label="Analytics table">
+          <table className="w-full border-collapse text-left text-sm">
+            <thead className="bg-[#f4e8d5]"><tr>{headers.map((cell, column) => <th key={column} scope="col" className="px-2 py-2 align-top">{inline(cell)}</th>)}</tr></thead>
+            <tbody>{rows.map((row, index) => <tr key={index} className="border-t border-[#eadfd3]">{row.map((cell, column) => <td key={column} className="px-2 py-2 align-top">{inline(cell)}</td>)}</tr>)}</tbody>
+          </table>
+        </div>,
+      );
+      continue;
+    }
     const heading = line.match(/^#{1,6}\s+(.+)$/);
     if (heading) { blocks.push(<h3 key={i} className="font-bold">{inline(heading[1])}</h3>); i++; continue; }
     const list = line.match(/^\s*(?:([-*])|\d+\.)\s+(.+)$/);
